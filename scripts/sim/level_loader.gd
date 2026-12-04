@@ -78,7 +78,9 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 				SimTypes.CHAR_BOULDER:
 					state.add_object(SimTypes.Kind.BOULDER, cell)
 				SimTypes.CHAR_DIAMOND:
-					state.add_object(SimTypes.Kind.DIAMOND, cell)
+					# Fragment shapes go round in reading order (guide: fragment i uses shape i % 10).
+					var fragment := state.add_object(SimTypes.Kind.DIAMOND, cell)
+					fragment.data["shape"] = state.diamonds_total % SimTypes.FRAGMENT_SHAPES
 					state.diamonds_total += 1
 				SimTypes.CHAR_SNAKE:
 					state.add_object(SimTypes.Kind.SNAKE, cell).dir = SimTypes.SNAKE_START_DIR
@@ -91,7 +93,17 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.diamonds_total += SimTypes.GOLD_CHEST_DIAMONDS
 				SimTypes.CHAR_CHEST_BLUE:
 					state.add_object(SimTypes.Kind.CHEST_BLUE, cell)
-					state.diamonds_total += SimTypes.BLUE_CHEST_DIAMONDS
+					state.key_required = true
+				SimTypes.CHAR_HIDDEN_CHEST:
+					state.add_object(SimTypes.Kind.CHEST_GOLD, cell).data["hidden"] = true
+					state.diamonds_total += SimTypes.GOLD_CHEST_DIAMONDS
+				SimTypes.CHAR_FRIEND:
+					state.friend.state = SimFriend.State.TRAPPED
+					state.friend.cell = cell
+				SimTypes.CHAR_CRACK:
+					state.set_terrain(cell, SimTypes.Terrain.CRACK)
+				SimTypes.CHAR_DOOR:
+					state.set_terrain(cell, SimTypes.Terrain.DOOR)
 				SimTypes.CHAR_HERO:
 					state.hero.cell = cell
 				SimTypes.CHAR_ROT_CW:
@@ -107,13 +119,13 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 							return Result.fail("%s:%d:%d: ice 'I' must form an exact 2x2 block starting at its top-left cell" % [txt_source, y + 1, x + 1])
 						state.add_object(SimTypes.Kind.ICE, cell, SimTypes.ICE_SIZE)
 
-	state.exit_open = state.diamonds_total == 0  # nothing to collect: the exit starts open
 	mark_hidden_rooms(state)
 
 	if not json_text.strip_edges().is_empty():
 		var json_error := _apply_json(state, json_text, json_source)
 		if not json_error.is_empty():
 			return Result.fail(json_error)
+	state.exit_open = state.exit_ready()  # nothing to collect: the exit starts open
 
 	var result := Result.new()
 	result.state = state
@@ -145,7 +157,7 @@ static func _passable(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	return terrain != SimTypes.Terrain.WALL and terrain != SimTypes.Terrain.SECRET
+	return terrain == SimTypes.Terrain.NONE or terrain == SimTypes.Terrain.DIRT
 
 
 ## Cells reachable from `seeds` over passable cells, never entering cells set in `blocked`.
@@ -249,6 +261,18 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 				if other.intersects(rect):
 					return "%s: chamber %s overlaps chamber %s" % [where, rect, other]
 			state.chambers.append(rect)
+			if (entry as Dictionary).has("plate"):
+				# A rotation plate outside the chamber turns it; the hero stays outside.
+				var plate_or_error: Variant = _read_cell((entry as Dictionary)["plate"], where + ".plate")
+				if plate_or_error is String:
+					return plate_or_error
+				var plate: Vector2i = plate_or_error
+				var plate_floor := state.get_floor(plate) if state.in_bounds(plate) else SimTypes.Floor.NONE
+				if plate_floor != SimTypes.Floor.ROT_CW and plate_floor != SimTypes.Floor.ROT_CCW:
+					return "%s: plate %s is not an R or L cell" % [where, plate]
+				if rect.has_point(plate):
+					return "%s: plate %s must lie outside its chamber" % [where, plate]
+				state.plates[plate] = state.chambers.size() - 1
 		# A multi-cell object (ice) must turn as a whole: fully inside a chamber or fully outside.
 		for obj: SimObject in state.objects.values():
 			if obj.footprint == 1:
@@ -257,6 +281,80 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 			for rect in state.chambers:
 				if rect.intersects(area) and not rect.encloses(area):
 					return "%s: the %s at %s crosses the edge of chamber %s" % [source, SimTypes.Kind.keys()[obj.kind], obj.cell, rect]
+	if data.has("snake_dir"):
+		# Which way hostile snakes start (guide room 1: "right"); default left.
+		var d: Variant = data["snake_dir"]
+		if d != "left" and d != "right":
+			return "%s: snake_dir must be \"left\" or \"right\"" % source
+		for obj: SimObject in state.objects.values():
+			if obj.kind == SimTypes.Kind.SNAKE:
+				obj.dir = Vector2i.RIGHT if d == "right" else Vector2i.LEFT
+
+	if data.has("fragments_needed"):
+		var needed: Variant = data["fragments_needed"]
+		if not _is_whole_number(needed) or int(needed) < 1 or int(needed) > state.diamonds_total:
+			return "%s: fragments_needed must be 1..%d (fragments in the room)" % [source, state.diamonds_total]
+		state.fragments_needed = int(needed)
+
+	if data.has("water"):
+		var water: Variant = data["water"]
+		if not (water is Dictionary):
+			return "%s: water must be an object" % source
+		var origin_or_error: Variant = _read_cell(water, source + ": water")
+		if origin_or_error is String:
+			return origin_or_error
+		var w: Variant = (water as Dictionary).get("w")
+		var h: Variant = (water as Dictionary).get("h")
+		if not _is_whole_number(w) or not _is_whole_number(h) or int(w) < 1 or int(h) < 1:
+			return "%s: water w and h must be whole numbers >= 1" % source
+		state.water_zone = Rect2i(origin_or_error, Vector2i(int(w), int(h)))
+		if not Rect2i(0, 0, state.width, state.height).encloses(state.water_zone):
+			return "%s: water zone %s is outside the level" % [source, state.water_zone]
+		state.water_row = state.water_zone.end.y
+		state.water_ticks = int((water as Dictionary).get("ticks", state.water_ticks))
+
+	if data.has("friend"):
+		var error := _read_friend(state, data["friend"], source + ": friend")
+		if not error.is_empty():
+			return error
+	return ""
+
+
+static func _read_friend(state: SimState, friend: Variant, where: String) -> String:
+	if not (friend is Dictionary):
+		return "%s: must be an object" % where
+	if not state.friend.is_active():
+		return "%s: the level has no friend snake 'F'" % where
+	var cells := {}
+	for key: String in ["crack", "door", "inside", "trigger", "reveal"]:
+		var c: Variant = _read_cell((friend as Dictionary).get(key, {}), "%s.%s" % [where, key])
+		if c is String:
+			return c
+		if not state.in_bounds(c):
+			return "%s.%s: %s is outside the level" % [where, key, c]
+		cells[key] = c
+	if state.get_terrain(cells["crack"]) != SimTypes.Terrain.CRACK:
+		return "%s.crack: %s is not a crack 'K'" % [where, cells["crack"]]
+	if state.get_terrain(cells["door"]) != SimTypes.Terrain.DOOR:
+		return "%s.door: %s is not a door 'Q'" % [where, cells["door"]]
+	state.friend_crack = cells["crack"]
+	state.friend_door = cells["door"]
+	state.friend_inside = cells["inside"]
+	state.friend_trigger = cells["trigger"]
+	state.friend_reveal = cells["reveal"]
+	var path: Variant = (friend as Dictionary).get("path")
+	if not (path is Array) or (path as Array).is_empty():
+		return "%s.path: must be a non-empty array of [x, y]" % where
+	for i in (path as Array).size():
+		var p: Variant = path[i]
+		if not (p is Array) or (p as Array).size() != 2 or not _is_whole_number(p[0]) or not _is_whole_number(p[1]):
+			return "%s.path[%d]: must be [x, y]" % [where, i]
+		var c := Vector2i(int(p[0]), int(p[1]))
+		if i > 0:
+			var step: Vector2i = (c - state.friend_path[i - 1]).abs()
+			if step.x + step.y != 1:
+				return "%s.path[%d]: %s is not next to the cell before it" % [where, i, c]
+		state.friend_path.append(c)
 	return ""
 
 

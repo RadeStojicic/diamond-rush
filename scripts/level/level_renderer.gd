@@ -12,7 +12,7 @@ extends Node2D
 const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
 const WOBBLE_PX := 3.0
-const PUSH_LEAN_PX := 5.0
+const PUSH_LEAN_PX := 0.0  # B's push frames already lean into the boulder
 const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
 ## The big diamond is one cell in the sim but drawn 2x2 cells large, centred, resting on its cell.
@@ -23,7 +23,24 @@ const SQUASHED_TIME := 1.5
 const GATE_FLASH := Color(2, 2, 2)
 const GATE_FLASH_TIME := 0.4
 const REVEAL_TIME := 0.45
-const CHEST_BURST_TIME := 0.9
+## A held (or crushing) boulder sinks this many level pixels into the hero's picture: his raised
+## fists, drawn in front, wrap its underside (the art edges are soft, so a few px are not enough).
+const GRIP_PX := 10.0
+## Alpha above which a pixel counts as visible when pictures are put edge to edge.
+const VISIBLE_ALPHA := 0.5
+## Snakes are drawn clearly longer than a cell (almost two cells wide, a bit taller), the tail
+## trailing into the cell behind, the head at the front of their own cell.
+const SNAKE_LENGTH := Vector2(1.8, 1.25)
+## Chest opening frame (guide: closed -> opening 0.1 s -> open).
+const CHEST_OPENING_TIME := 0.1
+## The blue main chest gets a faint blue tint so it stands out from the fragment chests.
+const MAIN_CHEST_TINT := Color(0.88, 0.95, 1.15)
+## Hero tint when the water is in the row right under him (README_WATER warning).
+const WATER_WARN_TINT := Color(0.8, 0.9, 1.1)
+## Reward sequence (guide section 5): rise, then fly to the HUD.
+const REWARD_RISE_TIME := 0.36
+const REWARD_HOLD_TIME := 0.55
+const REWARD_FLY_TIME := 0.4
 
 @onready var _background: ColorRect = $Background
 @onready var _facade: Node2D = $Facade
@@ -55,8 +72,31 @@ var _rot_rect := Rect2i()
 ## While true the hero animation is left alone (Developer B plays e.g. "win" with input disabled).
 var animation_locked := false
 
+var _water: WaterView = null
+var _friend: FriendView = null
+## One-off effects drawn above the hero (rewards, hints).
+var _overlay: Node2D = null
+var _gate_hint: Label = null
+var _last_state: SimState = null
+## Opaque part of each picture (texture -> used rect), to put pictures edge to edge.
+var _used_rects: Dictionary[Texture2D, Rect2] = {}
+
 
 func _ready() -> void:
+	# Draw order: ground, floors, water, terrain, objects, effects, friend snake, hero, overlay.
+	# The water goes under the terrain so walls and their mossy lips cover it: it only shows in
+	# the open cells of its zone (guide section 9 puts it over objects; this reads better).
+	_water = WaterView.new()
+	_water.name = "Water"
+	add_child(_water)
+	move_child(_water, _terrain.get_index())
+	_friend = FriendView.new()
+	_friend.name = "Friend"
+	add_child(_friend)
+	move_child(_friend, _hero.get_index())
+	_overlay = Node2D.new()
+	_overlay.name = "Overlay"
+	add_child(_overlay)
 	_set_art(ThemeArt.for_theme(SimTypes.DEFAULT_THEME))
 	_floors.tile_set = _make_tile_set(PlaceholderArt.floor_atlas(), PlaceholderArt.FLOOR_TILE_COUNT)
 	_apply_skin()
@@ -72,7 +112,12 @@ func rebuild(state: SimState) -> void:
 	_sprites.clear()
 	for fx in _effects.get_children():
 		fx.queue_free()
+	for fx in _overlay.get_children():
+		fx.queue_free()
+	_gate_hint = null
 	_set_art(ThemeArt.for_theme(state.theme))
+	_water.setup(_art, state)
+	_friend.setup(_art)
 	_terrain.clear()
 	_floors.clear()
 	_drawn_terrain = PackedByteArray()
@@ -89,12 +134,18 @@ func rebuild(state: SimState) -> void:
 
 ## `alpha` (0..1) is how far we are into the current tick, for smooth sliding.
 func draw(state: SimState, alpha: float) -> void:
+	_last_state = state
 	if _rot_pivot == null:  # while a chamber turns its tiles live on the pivot
 		_sync_terrain(state)
 		_sync_floors(state)
 	_sync_gate(state)
 	_sync_objects(state, alpha)
+	_water.sync(state)
+	_friend.sync(state, alpha)
 	_sync_hero(state, alpha)
+	_rest_on_hero(state)
+	if not state.hero_dead and WaterRules.rows_left(state) == 1:
+		_hero.modulate = _hero.modulate * WATER_WARN_TINT
 
 
 func level_size() -> Vector2:
@@ -124,6 +175,10 @@ func terrain_tile_name(cell: Vector2i) -> String:
 		return "secret_top" if col == ThemeArt.COL_SECRET_TOP else "wall_top"
 	if col == ThemeArt.COL_SECRET:
 		return "secret"
+	if col == ThemeArt.COL_CRACK:
+		return "crack"
+	if col == ThemeArt.COL_DOOR:
+		return "door"
 	if col >= ThemeArt.COL_BUSH:
 		return "bush"
 	return "wall_note" if col >= ThemeArt.COL_NOTE else "wall"
@@ -164,28 +219,214 @@ func show_secret_reveal(cells: Array) -> void:
 		tween.chain().tween_callback(sprite.queue_free)
 
 
-## One-off: the diamonds of an opened chest jump out and fade (chest_opened).
-func show_chest_burst(cell: Vector2i, count: int, big: bool) -> void:
+## Key diamond out of the main chest (guide section 5): it rises one cell with a glow and a
+## sparkle burst, shines once, then flies to the HUD key slot at `hud` (level pixels).
+func show_key_reward(cell: Vector2i, hud: Vector2) -> void:
 	if _art == null:
 		return
-	var start := (Vector2(cell) + Vector2(0.5, 0.3)) * Consts.TILE
+	var start := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	var top := start + Vector2(0, -Consts.TILE)
+	var base_scale := ThemeArt.ART_SCALE if not _art.key_frames.is_empty() else 0.5
+	var key := Sprite2D.new()
+	key.texture = _art.key_frames[0] if not _art.key_frames.is_empty() else PlaceholderArt.object_texture(SimTypes.Kind.BIG_DIAMOND)
+	key.position = start
+	key.scale = Vector2.ONE * base_scale * 0.4
+	var glow := Sprite2D.new()
+	glow.texture = _art.glow
+	glow.position = start
+	glow.scale = Vector2.ONE * 0.2
+	glow.modulate.a = 0.0
+	_overlay.add_child(glow)
+	_overlay.add_child(key)
+	var tween := key.create_tween().set_parallel()
+	tween.tween_property(key, "position", top, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(key, "scale", Vector2.ONE * base_scale, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var g := glow.create_tween().set_parallel()
+	g.tween_property(glow, "position", top, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	g.tween_property(glow, "scale", Vector2.ONE * 0.9, REWARD_RISE_TIME)
+	g.tween_property(glow, "modulate:a", 1.0, REWARD_RISE_TIME)
+	g.chain().tween_interval(REWARD_HOLD_TIME)
+	g.chain().tween_property(glow, "modulate:a", 0.0, 0.25)
+	g.chain().tween_callback(glow.queue_free)
+	_sparkles(top, Color(0.75, 0.9, 1.0))
+	var shine := key.create_tween()
+	shine.tween_interval(REWARD_RISE_TIME)
+	for i in range(1, _art.key_frames.size()):
+		shine.tween_callback(func() -> void: key.texture = _art.key_frames[i])
+		shine.tween_interval(0.09)
+	shine.tween_callback(func() -> void: key.texture = _art.key_frames[0] if not _art.key_frames.is_empty() else key.texture)
+	shine.tween_interval(maxf(REWARD_HOLD_TIME - 0.09 * _art.key_frames.size(), 0.05))
+	_fly_to_hud(key, hud, shine)
+
+
+## Fragments out of a gold chest (guide section 5): they pop out one after another and fly to
+## the HUD counter at `hud`.
+func show_fragment_burst(cell: Vector2i, count: int, hud: Vector2) -> void:
+	if _art == null:
+		return
+	var start := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 	for i in count:
-		var sprite := Sprite2D.new()
-		if big:
-			sprite.texture = PlaceholderArt.object_texture(SimTypes.Kind.BIG_DIAMOND)
-			sprite.scale = Vector2.ONE * 0.5
-		else:
-			sprite.texture = _art.diamond_frames[0]
-			sprite.scale = Vector2.ONE * _art.diamond_scale * 0.8
-		sprite.position = start
-		_effects.add_child(sprite)
-		var spread := (i - (count - 1) * 0.5) * Consts.TILE * 0.6
-		var tween := sprite.create_tween()
-		tween.tween_interval(i * 0.08)
-		tween.tween_property(sprite, "position", start + Vector2(spread, -Consts.TILE * 1.2), CHEST_BURST_TIME * 0.5) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tween.tween_property(sprite, "modulate:a", 0.0, CHEST_BURST_TIME * 0.5)
-		tween.tween_callback(sprite.queue_free)
+		var piece := Sprite2D.new()
+		var tex := _art.fragment_frame(i * 3, 0.0, 0.0)
+		piece.texture = tex if tex != null else _art.diamond_frames[0]
+		piece.scale = Vector2.ONE * ThemeArt.ART_SCALE * 0.4
+		piece.position = start
+		piece.modulate.a = 0.0
+		_overlay.add_child(piece)
+		var spread := (i - (count - 1) * 0.5) * Consts.TILE * 0.7
+		var tween := piece.create_tween()
+		tween.tween_interval(i * 0.15)
+		tween.tween_property(piece, "modulate:a", 1.0, 0.01)
+		tween.tween_property(piece, "position", start + Vector2(spread, -Consts.TILE * 0.9), REWARD_RISE_TIME) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(piece, "scale", Vector2.ONE * ThemeArt.ART_SCALE, REWARD_RISE_TIME) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_interval(REWARD_HOLD_TIME * 0.6 + (count - 1 - i) * 0.15)
+		_fly_to_hud(piece, hud, tween)
+	_sparkles(start + Vector2(0, -Consts.TILE * 0.6), Color(0.85, 0.6, 1.0))
+
+
+## Appends "fly to `hud`, shrink, fade, free" to `tween` for `sprite`.
+func _fly_to_hud(sprite: Sprite2D, hud: Vector2, tween: Tween) -> void:
+	tween.tween_property(sprite, "position", hud, REWARD_FLY_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(sprite, "scale", sprite.scale * 0.5, REWARD_FLY_TIME)
+	tween.tween_property(sprite, "modulate:a", 0.0, 0.08)
+	tween.tween_callback(sprite.queue_free)
+
+
+## Short sparkle burst (0.2 s) of small light squares.
+func _sparkles(at: Vector2, color: Color) -> void:
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.one_shot = true
+	p.emitting = true
+	p.amount = 16
+	p.lifetime = 0.45
+	p.explosiveness = 1.0
+	p.spread = 180.0
+	p.initial_velocity_min = 40.0
+	p.initial_velocity_max = 110.0
+	p.gravity = Vector2(0, 60)
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 3.5
+	p.color = color
+	_overlay.add_child(p)
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+
+
+## Dust puff (door, bite, slam).
+func _dust(at: Vector2, amount: int = 14) -> void:
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.one_shot = true
+	p.emitting = true
+	p.amount = amount
+	p.lifetime = 0.6
+	p.explosiveness = 0.9
+	p.direction = Vector2.UP
+	p.spread = 70.0
+	p.initial_velocity_min = 20.0
+	p.initial_velocity_max = 60.0
+	p.gravity = Vector2(0, 40)
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 4.0
+	p.color = Color(0.55, 0.48, 0.38, 0.8)
+	_effects.add_child(p)
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
+
+
+## The stone door slides up into the ceiling (door_opened).
+func show_door_open(cell: Vector2i) -> void:
+	if _art == null or _art.door_slab == null:
+		return
+	var slab := Sprite2D.new()
+	slab.texture = _art.door_slab
+	slab.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	slab.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	_effects.add_child(slab)
+	var tween := slab.create_tween().set_parallel()
+	tween.tween_property(slab, "position:y", slab.position.y - Consts.TILE * 0.9, 0.5).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(slab, "modulate:a", 0.0, 0.5).set_delay(0.2)
+	tween.chain().tween_callback(slab.queue_free)
+	_dust(slab.position + Vector2(0, Consts.TILE * 0.5))
+
+
+## The stone door drops back with a thud (door_slammed).
+func show_door_slam(cell: Vector2i) -> void:
+	var at := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	if _art != null and _art.door_slab != null:
+		var slab := Sprite2D.new()
+		slab.texture = _art.door_slab
+		slab.scale = Vector2.ONE * ThemeArt.ART_SCALE
+		slab.position = at - Vector2(0, Consts.TILE)
+		_effects.add_child(slab)
+		var tween := slab.create_tween()
+		tween.tween_property(slab, "position", at, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.tween_callback(slab.queue_free)
+	_dust(at + Vector2(0, Consts.TILE * 0.5), 24)
+
+
+func show_splash(cell: Vector2i) -> void:
+	_water.splash(cell)
+
+
+func start_water_leaks() -> void:
+	if _last_state != null:
+		_water.start_leaks(_last_state)
+
+
+func show_friend_heart() -> void:
+	_friend.show_heart()
+
+
+## Short text over the exit gate (or the first exit cell) for `time` seconds.
+func show_gate_hint(text: String, time: float) -> void:
+	var at: Vector2
+	if gate_center() != null:
+		at = gate_center()
+	elif _last_state != null:
+		for i in _last_state.floors.size():
+			if _last_state.floors[i] == SimTypes.Floor.EXIT:
+				at = (Vector2(_last_state.cell_at(i)) + Vector2(0.5, 0.0)) * Consts.TILE
+				break
+	if _gate_hint != null:
+		_gate_hint.queue_free()
+	_gate_hint = _make_label(text, 18)
+	_gate_hint.position = at + Vector2(-_gate_hint.size.x * 0.5, Consts.TILE * 0.2)
+	_overlay.add_child(_gate_hint)
+	var tween := _gate_hint.create_tween()
+	_gate_hint.modulate.a = 0.0
+	tween.tween_property(_gate_hint, "modulate:a", 1.0, 0.15)
+	tween.tween_interval(time - 0.4)
+	tween.tween_property(_gate_hint, "modulate:a", 0.0, 0.25)
+	tween.tween_callback(_gate_hint.queue_free)
+
+
+## Big text over the hero (e.g. "Try again"), placeholder until Developer B's screen.
+func show_banner(text: String, time: float) -> void:
+	var label := _make_label(text, 34)
+	label.position = _hero_position - Vector2(label.size.x * 0.5, Consts.TILE * 1.8)
+	_overlay.add_child(label)
+	var tween := label.create_tween()
+	tween.tween_interval(time)
+	tween.tween_property(label, "modulate:a", 0.0, 0.3)
+	tween.tween_callback(label.queue_free)
+
+
+func gate_hint_text() -> String:
+	return _gate_hint.text if _gate_hint != null and is_instance_valid(_gate_hint) else ""
+
+
+static func _make_label(text: String, size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.8))
+	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.03))
+	label.add_theme_constant_override("outline_size", 6)
+	label.size = label.get_minimum_size()
+	return label
 
 
 ## Centre of the drawn hero in Level-local pixels (the camera target).
@@ -313,7 +554,8 @@ static func _looks_like_wall(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	return terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.SECRET or state.is_hidden(cell)
+	return terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.SECRET \
+		or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR or state.is_hidden(cell)
 
 
 func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
@@ -327,6 +569,10 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 			_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
 		return
 	match state.get_terrain(cell):
+		SimTypes.Terrain.CRACK:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_CRACK, 0))
+		SimTypes.Terrain.DOOR:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_DOOR, 0))
 		SimTypes.Terrain.SECRET:
 			if _looks_like_wall(state, above):
 				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_SECRET, 0))
@@ -398,23 +644,56 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
 			sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
+			top_left += snake_offset(-1 if obj.dir.x < 0 else 1)
 		else:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha)
 		match obj.kind:
 			SimTypes.Kind.BIG_DIAMOND:
 				top_left += BIG_DIAMOND_OFFSET
 			SimTypes.Kind.DIAMOND:
-				sprite.texture = _art.diamond_frame(t, seed_offset)
+				var fragment := _art.fragment_frame(obj.data.get("shape", obj.id), t, seed_offset)
+				sprite.texture = fragment if fragment != null else _art.diamond_frame(t, seed_offset)
 			SimTypes.Kind.BOULDER:
 				# Rolls with its sideways movement (pushed, or rolling off a round object).
 				sprite.rotation = top_left.x * ROLL_RADIANS_PER_PX
 			SimTypes.Kind.CHEST_GOLD, SimTypes.Kind.CHEST_BLUE:
-				sprite.texture = PlaceholderArt.chest_texture(obj.kind, HeroRules.is_chest_open(obj))
+				_set_chest_texture(sprite, obj)
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
 			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
-		sprite.position = top_left + sprite_half_size(sprite)
+		sprite.position = top_left + (Vector2.ONE * Consts.TILE * 0.5 if obj.kind == SimTypes.Kind.SNAKE else sprite_half_size(sprite))
 		sprite.visible = not state.is_hidden(obj.cell)
+
+
+## Shift of a (longer) snake picture so its head stays at the front of its cell; `facing` 1 = right.
+static func snake_offset(facing: int) -> Vector2:
+	return Vector2(-facing * Consts.TILE * (SNAKE_LENGTH.x - 1.0) * 0.35, -Consts.TILE * (SNAKE_LENGTH.y - 1.0) * 0.4)
+
+
+## Chest picture: closed, the opening frame for CHEST_OPENING_TIME, then open; a hidden chest
+## looks like a cracked wall. Placeholder chests until the art is there.
+func _set_chest_texture(sprite: Sprite2D, obj: SimObject) -> void:
+	var open := HeroRules.is_chest_open(obj)
+	if HeroRules.is_chest_hidden(obj):
+		sprite.texture = _art.secret_wall
+		sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
+		sprite.modulate = Color.WHITE
+		return
+	if _art.chest_frames.is_empty():
+		sprite.texture = PlaceholderArt.chest_texture(obj.kind, open)
+		sprite.scale = Vector2.ONE
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if open and not sprite.has_meta(&"opened_at"):
+		sprite.set_meta(&"opened_at", now)
+	elif not open and sprite.has_meta(&"opened_at"):
+		sprite.remove_meta(&"opened_at")  # undo closed it again
+	var frame := 0
+	if open:
+		frame = 1 if now - float(sprite.get_meta(&"opened_at")) < CHEST_OPENING_TIME else 2
+	sprite.texture = _art.chest_frames[frame]
+	sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	sprite.modulate = MAIN_CHEST_TINT if obj.kind == SimTypes.Kind.CHEST_BLUE else Color.WHITE
 
 
 ## Object sprites are centred (boulders roll around their middle): position = the top-left
@@ -433,16 +712,21 @@ func _make_object_sprite(obj: SimObject) -> Sprite2D:
 			sprite.texture = _art.boulders[obj.id % _art.boulders.size()]
 			scale = _art.boulder_scale
 		SimTypes.Kind.DIAMOND:
-			sprite.texture = _art.diamond_frames[0]
-			scale = _art.diamond_scale
+			var fragment := _art.fragment_frame(obj.data.get("shape", obj.id), 0.0, 0.0)
+			sprite.texture = fragment if fragment != null else _art.diamond_frames[0]
+			scale = _art.fragment_scale if fragment != null else _art.diamond_scale
 		SimTypes.Kind.SNAKE:
 			sprite.texture = _art.snake_frames[0]
 			scale = _art.snake_scale
 		SimTypes.Kind.CHEST_GOLD, SimTypes.Kind.CHEST_BLUE:
-			sprite.texture = PlaceholderArt.chest_texture(obj.kind, HeroRules.is_chest_open(obj))
+			sprite.centered = true
+			_set_chest_texture(sprite, obj)
+			return sprite
 		_:
 			sprite.texture = PlaceholderArt.object_texture(obj.kind)
 	sprite.scale = Vector2.ONE * scale
+	if obj.kind == SimTypes.Kind.SNAKE:
+		sprite.scale = SNAKE_LENGTH * scale
 	sprite.centered = true
 	return sprite
 
@@ -462,10 +746,13 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	_hero.position = _hero_position + offset
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
+	var crushed := state.hero_dead and state.death_cause == "crushed"
 	if not animation_locked:
-		_play_hero(hero_animation(hero))
-	# Placeholder death feedback until Developer B's glitch effect plays on hero_died.
-	if state.hero_dead:
+		_play_hero(&"die" if crushed else hero_animation(hero))
+	# Crushed: B's die animation, untinted. Other deaths: placeholder red until B's glitch effect.
+	if crushed:
+		_hero.modulate = Color.WHITE
+	elif state.hero_dead:
 		_hero.modulate = DEAD_TINT
 	elif danger > 0.0:
 		# Pulses faster and redder as the 2 s under a boulder run out.
@@ -473,6 +760,54 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.modulate = Color.WHITE.lerp(DEAD_TINT, danger * pulse)
 	else:
 		_hero.modulate = Color.WHITE
+
+
+## The boulder over a hero who holds it up (or is being crushed by it) rests on his picture: its
+## visible bottom on the hero's visible top, so it sits in his raised hands, shakes with him and
+## sinks with him frame by frame while the die animation squashes him. Drawing only: in the sim
+## the boulder stays in the cell above.
+func _rest_on_hero(state: SimState) -> void:
+	var hero := state.hero
+	var crushed := state.hero_dead and state.death_cause == "crushed"
+	if hero.hold_ticks <= 0 and not crushed:
+		return
+	var obj := state.object_at(hero.cell + Vector2i.UP)
+	if obj == null or obj.kind == SimTypes.Kind.SNAKE or not _sprites.has(obj.id):
+		return
+	var stone := _sprites[obj.id]
+	var frame := _hero.sprite_frames.get_frame_texture(_hero.animation, _hero.frame) if _hero.sprite_frames != null else null
+	if frame == null or stone.texture == null:
+		return
+	var hero_origin := -frame.get_size() * 0.5 if _hero.centered else Vector2.ZERO
+	var hero_top := _hero.position.y + (_hero.offset.y + hero_origin.y + _used_rect(frame).position.y) * _hero.scale.y
+	var stone_bottom := (-stone.texture.get_size().y * 0.5 + _used_rect(stone.texture).end.y) * stone.scale.y
+	stone.position.y = maxf(stone.position.y, hero_top - stone_bottom + GRIP_PX)  # only ever lower
+	stone.position.x += _hero.position.x - _hero_position.x  # the hold shake
+
+
+## Visible rows of a picture (x spans the whole width), in texture units: a 96 px image shown as a
+## 48 px texture gives half the pixel numbers.
+func _used_rect(texture: Texture2D) -> Rect2:
+	if not _used_rects.has(texture):
+		var image := texture.get_image()
+		if image == null or image.is_empty():
+			_used_rects[texture] = Rect2(Vector2.ZERO, texture.get_size())
+		else:
+			# Rows with clearly visible pixels only: faint shadow / anti-alias pixels do not count.
+			if image.is_compressed():
+				image = image.duplicate()
+				image.decompress()
+			var top := image.get_height()
+			var bottom := 0
+			for y in image.get_height():
+				for x in image.get_width():
+					if image.get_pixel(x, y).a > VISIBLE_ALPHA:
+						top = mini(top, y)
+						bottom = y + 1
+						break
+			var k := texture.get_size() / Vector2(image.get_size())
+			_used_rects[texture] = Rect2(0.0, top * k.y, texture.get_size().x, maxf(bottom - top, 0) * k.y)
+	return _used_rects[texture]
 
 
 ## 0 = safe .. 1 = about to be crushed by the boulder the hero is holding up.

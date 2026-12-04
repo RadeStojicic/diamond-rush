@@ -189,7 +189,10 @@ func read_input() -> Dictionary:
   - `duplicate_deep()` mora kopirati nizove i **svaki SimObject** (inače undo deli objekte sa trenutnim stanjem: najčešći bag).
 - **Z:** ako je stek prazan, ništa. Inače `state = stack.pop()`, ponovo nacrtaj bez klizanja, emit `undo_performed(hero_cell)`.
 - **R taster:** ponovo učitaj sobu iz početnog snimka, isprazni stek, emit `room_restarted(hero_cell)`.
-- **Smrt:** emit `hero_died(cause)`, zamrzni sim na `DEATH_FX_TIME` (0.6 s; B pušta glitch). Zatim vrati stanje od pre 3 poteza (`stack` pop 3 puta, ili najstariji ako ih ima manje), emit `rewound(hero_cell)`. Nema „Game Over“, nema života.
+- **Smrt:** emit `hero_died(cause)`, zamrzni sim na `DEATH_FX_TIME` (1.2 s; animacija `die` / glitch se pušta do kraja). Zatim:
+  - `cause == "crushed"` (kamen pao na junaka ili su istekle 2 s držanja): soba se pokreće ispočetka (`restart_room()`, emit `room_restarted`), junak gubi život. Pri `crushed` igra se `die` bez crvene nijanse.
+  - ostale smrti (zmija, voda): vrati stanje od pre 3 poteza (`stack` pop 3 puta, ili najstariji ako ih ima manje), emit `rewound(hero_cell)`.
+  - 3 života (vodič za Sobu 1); na 0 soba se učitava ponovo („Try again“).
 - **Zaglavljen igrač:** pošto postoje Z i R, automatsko otkrivanje zaglavljivanja iz originala se ne radi.
 
 ## 8. LevelAPI (obavezno, ugovor 7.4)

@@ -3,8 +3,10 @@ extends RefCounted
 ## Hero movement: turning in place, walking, blocking, cutting vines (Plan A block 1 and 2.1).
 ##
 ## - 4 directions, no gravity. A new step starts only when the previous one is finished.
-## - Standing still, a new direction first turns the hero in place (HERO_TURN_TICKS); holding walks.
-## - Changing direction while walking (the step finishes this tick) is immediate, no turn.
+## - A new direction turns the hero and starts the step in the same tick, standing or walking:
+##   no turn-in-place pause (left <-> right and up <-> down are immediate).
+## - Pressing the opposite direction in the middle of a step turns the hero around on the spot: he
+##   glides back from where he is, without first reaching the centre of the cell (can_turn_back).
 ## - Holding a key walks without a pause between cells.
 ## - One move pressed while busy is remembered and used next (it wins over the held key once).
 ## - Walls, objects and a closed exit block: the hero only turns to face them.
@@ -38,12 +40,14 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	if input.pressed != Vector2i.ZERO:
 		hero.buffered = input.pressed
 
-	var walking := false
+	var want_now := input.pressed if input.pressed != Vector2i.ZERO else input.dir
+	if hero.progress > 0 and want_now == -hero.dir and can_turn_back(state):
+		_turn_back(state, events)
+
 	if hero.progress > 0:
 		hero.progress -= 1
 		if hero.progress > 0:
 			return
-		walking = true  # the step finished this tick; the next one may start right away
 		var under := state.object_at(hero.cell)
 		if under != null and under.kind == SimTypes.Kind.BIG_DIAMOND and not state.completed:
 			# Reached the big diamond: the game's end (room 3 has no exit). No more input.
@@ -71,12 +75,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		return
 
 	if want != hero.facing:
-		hero.facing = want
+		hero.facing = want  # and walk on right away, no turn-in-place pause
+		hero.push_charge = C.PUSH_CHARGE_TICKS
 		events.append({ "type": "hero_turned", "dir": want })
-		if not walking:
-			hero.turn_ticks = SimTypes.HERO_TURN_TICKS
-			hero.push_charge = C.PUSH_CHARGE_TICKS
-			return
 
 	var to := hero.cell + want
 	var target := state.object_at(to)
@@ -90,6 +91,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	hero.push_charge = C.PUSH_CHARGE_TICKS
 	if can_enter(state, to):
 		_start_step(state, to, want, events)
+	elif state.in_bounds(to) and state.get_floor(to) == SimTypes.Floor.EXIT and not state.exit_open and target == null:
+		# Walking into the closed gate: the controller shows what is still missing.
+		events.append({ "type": "exit_locked", "cell": to })
 
 
 ## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
@@ -124,7 +128,8 @@ static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, ev
 static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
-	if state.get_terrain(cell) == SimTypes.Terrain.WALL:
+	var terrain := state.get_terrain(cell)
+	if terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR:
 		return false
 	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
 		return false
@@ -176,15 +181,25 @@ static func is_chest_open(chest: SimObject) -> bool:
 	return chest.data.get("open", false)
 
 
-## Opens a closed chest and counts what is inside (one diamond_collected per diamond).
+## A gold chest still hidden in the wall (until the friend snake reveals it).
+static func is_chest_hidden(chest: SimObject) -> bool:
+	return chest.data.get("hidden", false)
+
+
+## Opens a closed chest: a gold chest gives its fragments (one diamond_collected each), the blue
+## main chest the key diamond (key_collected). A chest hidden in the wall does not open.
 static func open_chest(state: SimState, chest: SimObject, events: Array[Dictionary]) -> void:
-	if is_chest_open(chest):
+	if is_chest_open(chest) or is_chest_hidden(chest):
 		return
 	chest.data["open"] = true
 	var count := SimTypes.GOLD_CHEST_DIAMONDS if chest.kind == SimTypes.Kind.CHEST_GOLD else SimTypes.BLUE_CHEST_DIAMONDS
 	events.append({ "type": "chest_opened", "cell": chest.cell, "kind": chest.kind, "diamonds": count })
 	for i in count:
 		_count_diamond(state, chest.cell, events)
+	if chest.kind == SimTypes.Kind.CHEST_BLUE:
+		state.has_key = true
+		events.append({ "type": "key_collected", "cell": chest.cell })
+		update_exit(state, events)
 
 
 ## Opens every secret-wall cell connected to `cell` (4 directions) at once and uncovers the hidden
@@ -212,13 +227,49 @@ static func reveal_secret(state: SimState, cell: Vector2i, events: Array[Diction
 
 static func _count_diamond(state: SimState, cell: Vector2i, events: Array[Dictionary]) -> void:
 	state.diamonds_collected += 1
+	# "total" is what the HUD counts towards: the fragments the exit needs.
 	events.append({ "type": "diamond_collected", "cell": cell,
-		"collected": state.diamonds_collected, "total": state.diamonds_total })
-	if state.diamonds_collected >= state.diamonds_total and not state.exit_open:
-		state.exit_open = true
-		for i in state.floors.size():
-			if state.floors[i] == SimTypes.Floor.EXIT:
-				events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
+		"collected": state.diamonds_collected, "total": state.needed() })
+	update_exit(state, events)
+
+
+## Opens every exit once the exit rule holds (fragments + key diamond).
+static func update_exit(state: SimState, events: Array[Dictionary]) -> void:
+	if state.exit_open or not state.exit_ready():
+		return
+	state.exit_open = true
+	for i in state.floors.size():
+		if state.floors[i] == SimTypes.Floor.EXIT:
+			events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
+
+
+## Mid-step, the cell the hero is leaving can still be walked back into: not while pushing, and
+## not if something has moved into it or is falling into it from above.
+static func can_turn_back(state: SimState) -> bool:
+	var hero := state.hero
+	if hero.progress <= 0 or hero.pushing or hero.dir == Vector2i.ZERO:
+		return false
+	var back := hero.cell - hero.dir
+	if not can_enter(state, back) or state.object_at(back) != null:
+		return false
+	var above := state.object_at(back + SimTypes.UP)
+	return above == null or above.progress == 0  # a resting one is fine: he ends up holding it
+
+
+## Reverses the current step: the hero's cell becomes the one he came from and the slide goes
+## back from the same point (progress mirrored; the caller's tick then counts it down).
+static func _turn_back(state: SimState, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var from := hero.cell
+	var to := hero.cell - hero.dir
+	hero.dir = -hero.dir
+	hero.facing = hero.dir
+	hero.cell = to
+	hero.progress = C.STEP_TICKS - hero.progress + 1
+	hero.buffered = Vector2i.ZERO
+	hero.on_rot_block_used = false
+	events.append({ "type": "hero_turned", "dir": hero.dir })
+	events.append({ "type": "hero_moved", "from": from, "to": to })
 
 
 static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:

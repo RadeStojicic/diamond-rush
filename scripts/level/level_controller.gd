@@ -7,8 +7,29 @@ extends Node2D
 ## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room,
 ## F7 rotation sandbox level.
 
+## Room 1 guide signals for Developer B (HUD, dialog, sound). Level-local until the next sync
+## moves them to EventBus; connect to them on the level instance.
+signal lives_changed(lives: int)
+## Out of lives: the room is reloaded with full lives right after this.
+signal game_over()
+signal key_collected(cell: Vector2i)
+signal chest_opened(cell: Vector2i, kind: int, fragments: int)
+signal secret_found(cell: Vector2i)
+## The hero walked into the closed gate: what is still missing (shown over the gate for 2 s).
+signal gate_locked(fragments_missing: int, key_missing: bool)
+signal friend_freed()
+signal escape_started()
+## The hero climbed out of the flooding zone.
+signal escape_finished()
+## Story lines to show one after another; the sim waits until dialog_finished() is called.
+## With use_builtin_dialog the level shows them itself (placeholder panel).
+signal dialog_requested(lines: PackedStringArray)
+
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
+## Show dialog lines in a simple built-in panel. Developer B sets this false and shows them in the
+## real UI (dialog_requested), then calls dialog_finished().
+@export var use_builtin_dialog := true
 ## Show the debug info text (debug builds only). F1 toggles the cell-coordinate grid.
 @export var show_debug_hud := false
 ## On load, fly the camera from the exit gate down to the hero (levels with a temple facade).
@@ -30,6 +51,17 @@ const SANDBOX_ROOM := "sandbox"
 ## Intro fly-over: look at the gate, then glide to the hero. Any key skips it.
 const INTRO_HOLD := 0.6
 const INTRO_TIME := 2.5
+## Input locked while a chest opens and its reward flies to the HUD (guide section 5).
+const CHEST_LOCK_TIME := 1.5
+const GATE_HINT_TIME := 2.0
+## Water escape: camera rumble (screen px) normally, 2 rows from the water, 1 row from it.
+const RUMBLE_PX: Array[float] = [3.0, 6.0, 9.0]
+## Story lines when the door slams shut (texts for Developer B: r1_escape_1..3).
+const ESCAPE_LINES: PackedStringArray = [
+	"Wait! The temple is waking up.",
+	"There is only one way out. The open paths are traps.",
+	"Follow me. Don't stop.",
+]
 
 enum RotPhase { NONE, WARNING, TURNING }
 
@@ -56,6 +88,15 @@ var _rot_phase := RotPhase.NONE
 var _rot_time := 0.0
 ## Wall message Developer B is showing (message_nearby sent, message_left not yet), "" = none.
 var _shown_message := ""
+## Lives left in this room (guide: 3; undo never gives one back).
+var lives := SimTypes.LIVES
+var _lock_time := 0.0
+var _gate_hint_cooldown := 0.0
+var _dialog: PackedStringArray = []
+var _dialog_index := -1
+var _escape_shaking := false
+var _dialog_layer: CanvasLayer = null
+var _dialog_label: Label = null
 
 @onready var _world: LevelRenderer = $World
 @onready var _camera: CameraRig = $CameraRig
@@ -77,7 +118,11 @@ func _process(delta: float) -> void:
 	if _fly_mode:
 		var v := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
 		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size(), _world.level_top())
-	_advance(delta)
+	_lock_time = maxf(_lock_time - delta, 0.0)
+	_gate_hint_cooldown = maxf(_gate_hint_cooldown - delta, 0.0)
+	if not is_dialog_open():
+		_advance(delta)
+	_update_escape_rumble()
 	_world.animation_locked = _anim_locked
 	_world.draw(state, _tick_acc / Consts.TICK)
 	if is_intro_playing():
@@ -93,10 +138,20 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_dialog_open():
+		if use_builtin_dialog and event.is_pressed() and not event.is_echo() \
+				and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
+			_next_dialog_line()
+			get_viewport().set_input_as_handled()
+		return
 	if is_intro_playing() and event.is_pressed() and not event.is_echo() \
 			and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
 		skip_intro()  # the key still reaches the game below (a move key walks right away)
 	if _input.handle_event(event):
+		if event.is_pressed() and not event.is_echo() and _hero_waiting_for_input(_event_dir(event)):
+			# Start the step now instead of at the next 20 Hz tick (up to 50 ms later): zero input lag.
+			run_tick(_read_input())
+			_tick_acc = 0.0
 		return  # not marked handled: UI that listens for the same keys still gets them
 	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing():
 		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
@@ -141,6 +196,10 @@ func load_room(p_room_id: String) -> void:
 		return
 	last_error = ""
 	room_id = p_room_id
+	lives = SimTypes.LIVES
+	lives_changed.emit(lives)
+	_close_dialog()
+	_escape_shaking = false
 	_initial = result.state
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
@@ -282,10 +341,14 @@ static func _level_file_exists(id: String) -> bool:
 
 func _advance(delta: float) -> void:
 	if state.hero_dead:
-		# Frozen for DEATH_FX_TIME so Developer B can play the glitch, then rewind.
+		# Frozen for DEATH_FX_TIME so the death animation plays to the end, then rewind; a boulder
+		# death (falling on him or the 2 s hold running out) restarts the room instead.
 		_death_timer -= delta
 		if _death_timer <= 0.0:
-			_rewind_after_death()
+			if state.death_cause == "crushed" and lives > 0:
+				restart_room()
+			else:
+				_rewind_after_death()
 		return
 	if _rot_phase != RotPhase.NONE:
 		_advance_rotation(delta)
@@ -340,10 +403,27 @@ func _advance_intro(delta: float) -> Vector2:
 	return point
 
 
+## The hero would act on this key right now: he stands still, or it turns him around mid-step
+## (nothing else holds the sim).
+func _hero_waiting_for_input(dir: Vector2i) -> bool:
+	if state == null or state.hero_dead or state.completed or state.rot_chamber >= 0 \
+			or _rot_phase != RotPhase.NONE or is_dialog_open() or not _input_enabled or _fly_mode \
+			or is_intro_playing() or _lock_time > 0.0:
+		return false
+	return state.hero.progress == 0 or (dir == -state.hero.dir and HeroRules.can_turn_back(state))
+
+
+static func _event_dir(event: InputEvent) -> Vector2i:
+	for action: StringName in InputReader.ACTIONS:
+		if event.is_action_pressed(action, false):
+			return InputReader.ACTIONS[action]
+	return Vector2i.ZERO
+
+
 func _read_input() -> SimInput:
 	_input.drop_released(Input.is_action_pressed)
 	var input := _input.read()
-	if not _input_enabled or _fly_mode or is_intro_playing():
+	if not _input_enabled or _fly_mode or is_intro_playing() or _lock_time > 0.0:
 		return SimInput.new()
 	return input
 
@@ -360,6 +440,12 @@ func _reset_timing() -> void:
 ## After a death: go back DEATH_REWIND_MOVES hero steps (or to the oldest snapshot / the level
 ## start if there are fewer). No lives, no game over (Plan A section 7).
 func _rewind_after_death() -> void:
+	if lives <= 0:
+		# Out of lives: start the room again from its file (guide section 4).
+		game_over.emit()
+		_world.show_banner("Try again", 1.5)
+		load_room(room_id)
+		return
 	var target: SimState = null
 	for i in Consts.DEATH_REWIND_MOVES:
 		if _undo_stack.is_empty():
@@ -392,6 +478,106 @@ func _sync_message() -> void:
 		EventBus.message_left.emit(old)
 	if not now.is_empty():
 		EventBus.message_nearby.emit(now)
+
+
+# ---- room 1 guide: dialog, rumble, hints ----
+
+## A dialog is showing: the sim waits.
+func is_dialog_open() -> bool:
+	return _dialog_index >= 0
+
+
+## Developer B's dialog UI calls this when the player has read every line.
+func dialog_finished() -> void:
+	_close_dialog()
+
+
+func _start_dialog(lines: PackedStringArray) -> void:
+	_dialog = lines
+	_dialog_index = 0
+	_input.clear()
+	dialog_requested.emit(lines)
+	if use_builtin_dialog:
+		_show_dialog_line()
+
+
+func _next_dialog_line() -> void:
+	_dialog_index += 1
+	if _dialog_index >= _dialog.size():
+		_close_dialog()
+	else:
+		_show_dialog_line()
+
+
+func _close_dialog() -> void:
+	_dialog_index = -1
+	_dialog = []
+	_input.clear()
+	if _dialog_layer != null:
+		_dialog_layer.visible = false
+
+
+## Placeholder dialog panel (Developer B replaces it with the real one).
+func _show_dialog_line() -> void:
+	if _dialog_layer == null:
+		_dialog_layer = CanvasLayer.new()
+		_dialog_layer.layer = 50
+		var panel := PanelContainer.new()
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.04, 0.06, 0.05, 0.88)
+		style.border_color = Color(0.85, 0.95, 0.6)
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(6)
+		style.set_content_margin_all(18)
+		panel.add_theme_stylebox_override("panel", style)
+		panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		panel.offset_left = -420
+		panel.offset_right = 420
+		panel.offset_top = -170
+		panel.offset_bottom = -40
+		_dialog_label = Label.new()
+		_dialog_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_dialog_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_dialog_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_dialog_label.add_theme_font_size_override("font_size", 26)
+		panel.add_child(_dialog_label)
+		_dialog_layer.add_child(panel)
+		add_child(_dialog_layer)
+	_dialog_layer.visible = true
+	_dialog_label.text = "%s\n[any key]" % _dialog[_dialog_index]
+	_dialog_label.visible_ratio = 0.0
+	_dialog_label.create_tween().tween_property(_dialog_label, "visible_ratio", 1.0, 0.5)
+
+
+## Camera rumble during the water escape: stronger as the water gets closer; stops once the hero
+## has climbed out of the zone.
+func _update_escape_rumble() -> void:
+	if state == null or not _escape_shaking:
+		_camera.rumble = 0.0
+		return
+	if not state.water_running or state.hero.cell.y < state.water_zone.position.y:
+		_escape_shaking = state.water_running and state.hero.cell.y >= state.water_zone.position.y
+		_camera.rumble = 0.0
+		if not _escape_shaking:
+			escape_finished.emit()
+		return
+	var rows := WaterRules.rows_left(state)
+	var level := 2 if rows >= 0 and rows <= 1 else (1 if rows >= 0 and rows <= 2 else 0)
+	_camera.rumble = 0.0 if is_dialog_open() else RUMBLE_PX[level]
+
+
+## Level point where the HUD shows its counters (reward fly-to target): near the top-left of the view.
+func _hud_point(x_part: float) -> Vector2:
+	var view := _camera.visible_rect()
+	return view.position + Vector2(view.size.x * x_part, view.size.y * 0.06)
+
+
+static func _gate_hint_text(missing: int, no_key: bool) -> String:
+	if missing > 0 and no_key:
+		return "The gate needs %d more fragments\nand the blue diamond." % missing
+	if missing > 0:
+		return "The gate needs %d more fragments." % missing
+	return "The gate needs the blue diamond."
 
 
 ## Id of the wall message currently announced with message_nearby, "" = none.
@@ -444,19 +630,61 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.snake_killed.emit(e["cell"])
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
+				lives -= 1
+				lives_changed.emit(lives)
+				if e["cause"] == "water":
+					_world.show_splash(state.hero.cell)
 				EventBus.hero_died.emit(e["cause"])
+			"key_collected":
+				_lock_time = CHEST_LOCK_TIME
+				_world.show_key_reward(e["cell"], _hud_point(0.12))
+				key_collected.emit(e["cell"])
+			"exit_locked":
+				if _gate_hint_cooldown <= 0.0:
+					_gate_hint_cooldown = GATE_HINT_TIME
+					var missing := maxi(state.needed() - state.diamonds_collected, 0)
+					var no_key := state.key_required and not state.has_key
+					_world.show_gate_hint(_gate_hint_text(missing, no_key), GATE_HINT_TIME)
+					gate_locked.emit(missing, no_key)
+			"friend_freed":
+				_world.show_friend_heart()
+				friend_freed.emit()
+			"door_opening":
+				_camera.shake(2.0, 0.6)
+			"door_opened":
+				_world.show_door_open(e["cell"])
+				_camera.shake(4.0, 0.3)
+			"door_slammed":
+				_world.show_door_slam(e["cell"])
+				_camera.shake(7.0, 0.5)
+			"escape_started":
+				_escape_shaking = true
+				_world.start_water_leaks()
+				escape_started.emit()
+				_start_dialog(ESCAPE_LINES)
+			"friend_cut":
+				EventBus.dirt_cut.emit(e["cell"])
+			"friend_bite":
+				_camera.shake(3.0, 0.3)
+			"hidden_chest_revealed":
+				_world.show_secret_reveal([e["cell"]])
+				_camera.shake(LAND_SHAKE_PX * 2.0, LAND_SHAKE_TIME * 2.0)
+			"water_rose", "friend_crack":
+				pass  # drawn from the state
 			"ice_broken":
 				_camera.shake(LAND_SHAKE_PX * 2.0, LAND_SHAKE_TIME * 2.0)
 				EventBus.ice_broken.emit(e["cell"])
 			"chest_opened":
-				# No EventBus signal yet (proposed to Developer B for the next sync); the diamonds
-				# inside still reach the HUD through the diamond_collected events that follow.
-				_world.show_chest_burst(e["cell"], e["diamonds"], e["kind"] == SimTypes.Kind.CHEST_BLUE)
+				# The fragments inside reach the HUD through the diamond_collected events that follow.
+				_lock_time = CHEST_LOCK_TIME
+				if e["diamonds"] > 0:
+					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.04))
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+				chest_opened.emit(e["cell"], e["kind"], e["diamonds"])
 			"secret_found":
-				# No EventBus signal yet (proposed to Developer B for the next sync).
 				_world.show_secret_reveal(e["cells"])
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+				secret_found.emit(e["cell"])
 			"final_diamond_touched":
 				set_input_enabled(false)  # Plan A 5.3: the ending takes over (Developer B)
 				EventBus.final_diamond_touched.emit()

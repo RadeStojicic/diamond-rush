@@ -77,9 +77,9 @@ func test_ragged_row_reports_its_line() -> void:
 
 
 func test_unknown_character_reports_line_and_column() -> void:
-	var result := _parse("#####\n#P--#\n#-Q-#\n#####")
+	var result := _parse("#####\n#P--#\n#-?-#\n#####")
 	_assert_error(result, ":3:3:", "unknown char")
-	_assert_error(result, "'Q'", "unknown char names the character")
+	_assert_error(result, "'?'", "unknown char names the character")
 
 
 func test_hero_start_is_required_and_unique() -> void:

@@ -25,9 +25,34 @@ var hero: SimHero = SimHero.new()
 ## Square rotation chambers (size.x == size.y), declared in the level JSON.
 var chambers: Array[Rect2i] = []
 
+## Fragments ('*' and those inside gold chests). Names kept from the diamond days (contract 7.2).
 var diamonds_total: int = 0
 var diamonds_collected: int = 0
+## How many fragments open the exit; 0 = all of them (diamonds_total).
+var fragments_needed: int = 0
+## The room has a main (blue) chest: its key diamond is needed for the exit too.
+var key_required: bool = false
+var has_key: bool = false
 var exit_open: bool = false
+
+## Water escape (room1.json "water"): zone, rising surface. water_row = highest flooded row
+## (zone.end.y = dry); the hero drowns in the zone at or below it.
+var water_zone: Rect2i = Rect2i()
+var water_ticks: int = 28
+var water_row: int = 0
+var water_timer: int = 0
+var water_running: bool = false
+
+## Friendly snake (room1.json "friend") and its script cells.
+var friend: SimFriend = SimFriend.new()
+var friend_crack: Vector2i = Vector2i(-1, -1)
+var friend_door: Vector2i = Vector2i(-1, -1)
+var friend_inside: Vector2i = Vector2i(-1, -1)
+var friend_trigger: Vector2i = Vector2i(-1, -1)
+var friend_path: Array[Vector2i] = []
+var friend_reveal: Vector2i = Vector2i(-1, -1)
+## Rotation plates outside their chamber: plate cell -> chamber index.
+var plates: Dictionary[Vector2i, int] = {}
 ## The hero finished a step on the open exit (room_completed was emitted).
 var completed: bool = false
 ## The hero died this tick; the sim is frozen until the controller rewinds.
@@ -144,6 +169,21 @@ func move_object(obj: SimObject, to: Vector2i) -> void:
 	obj.cell = to
 
 
+## Fragments that open the exit (fragments_needed, or all of them).
+func needed() -> int:
+	return fragments_needed if fragments_needed > 0 else diamonds_total
+
+
+## The exit rule: enough fragments, and the key diamond if the room has a main chest.
+func exit_ready() -> bool:
+	return diamonds_collected >= needed() and (has_key or not key_required)
+
+
+## The hero is under water.
+func hero_in_water() -> bool:
+	return water_zone.has_area() and water_zone.has_point(hero.cell) and hero.cell.y >= water_row
+
+
 func count_objects(kind: SimTypes.Kind) -> int:
 	var n := 0
 	for obj: SimObject in objects.values():
@@ -170,6 +210,22 @@ func duplicate_deep() -> SimState:
 	copy.chambers = chambers.duplicate()
 	copy.diamonds_total = diamonds_total
 	copy.diamonds_collected = diamonds_collected
+	copy.fragments_needed = fragments_needed
+	copy.key_required = key_required
+	copy.has_key = has_key
+	copy.water_zone = water_zone
+	copy.water_ticks = water_ticks
+	copy.water_row = water_row
+	copy.water_timer = water_timer
+	copy.water_running = water_running
+	copy.friend = friend.duplicate_friend()
+	copy.friend_crack = friend_crack
+	copy.friend_door = friend_door
+	copy.friend_inside = friend_inside
+	copy.friend_trigger = friend_trigger
+	copy.friend_path = friend_path  # never changes after loading: shared
+	copy.friend_reveal = friend_reveal
+	copy.plates = plates  # never changes after loading: shared
 	copy.exit_open = exit_open
 	copy.completed = completed
 	copy.hero_dead = hero_dead

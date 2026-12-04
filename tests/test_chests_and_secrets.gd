@@ -44,15 +44,17 @@ func test_walking_into_a_gold_chest_opens_it_once() -> void:
 	assert_true(s.exit_open, "last diamonds open the exit")
 
 
-func test_blue_chest_holds_the_main_diamond() -> void:
+func test_blue_chest_holds_the_key_diamond() -> void:
 	var s := _state("#####\n#PB-#\n#####")
 	var events := _run(s, 20, SimInput.new(Vector2i.RIGHT))
 	var opened := _of_type(events, "chest_opened")
 	assert_eq(opened.size(), 1, "chest_opened")
 	if opened.size() == 1:
 		assert_eq(opened[0]["kind"], SimTypes.Kind.CHEST_BLUE, "blue")
-		assert_eq(opened[0]["diamonds"], 1, "one main diamond")
-	assert_eq(s.diamonds_collected, 1, "counted")
+		assert_eq(opened[0]["diamonds"], 0, "no fragments inside")
+	assert_eq(_of_type(events, "key_collected").size(), 1, "key_collected")
+	assert_true(s.has_key, "the hero has the key diamond")
+	assert_eq(s.diamonds_collected, 0, "the key is not a fragment")
 
 
 func test_chests_do_not_fall_and_hold_boulders() -> void:
@@ -111,15 +113,16 @@ func test_renderer_hides_the_secret_and_draws_chests() -> void:
 	assert_eq(renderer.terrain_tile_name(Vector2i(1, 2)), "secret", "a cracked wall")
 	assert_eq(renderer.terrain_tile_name(Vector2i(1, 0)), "wall_top", "top row keeps its grassy top")
 	assert_eq(renderer.terrain_tile_name(Vector2i(2, 2)), "wall", "a plain wall next to it (no top: wall above)")
-	var room1 := LevelLoader.load_level("room1").state
-	for c: Vector2i in [Vector2i(2, 18), Vector2i(4, 6)]:
-		assert_true(room1.is_hidden(c), "room1 secret room at %s starts hidden" % c)
-	assert_true(not room1.is_hidden(Vector2i(17, 2)), "the sealed niche is not a secret room")
+
 	var chest := level.state.object_at(Vector2i(3, 3))
 	var sprite := level.get_node("World/Objects/Obj%d" % chest.id) as Sprite2D
-	assert_eq(sprite.texture, PlaceholderArt.chest_texture(SimTypes.Kind.CHEST_GOLD, false), "closed chest")
+	var frames := renderer.theme_art().chest_frames
+	assert_eq(sprite.texture, frames[0], "closed chest art")
 	chest.data["open"] = true
 	renderer.draw(level.state, 0.0)
-	assert_eq(sprite.texture, PlaceholderArt.chest_texture(SimTypes.Kind.CHEST_GOLD, true), "open chest")
+	assert_eq(sprite.texture, frames[1], "the opening frame first")
+	sprite.set_meta(&"opened_at", -10.0)
+	renderer.draw(level.state, 0.0)
+	assert_eq(sprite.texture, frames[2], "then open")
 	level.get_parent().remove_child(level)
 	level.free()

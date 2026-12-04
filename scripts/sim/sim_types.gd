@@ -13,7 +13,9 @@ enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
 ## Static terrain layer (drawn with a TileMapLayer, cheap to copy for undo).
 ## SECRET looks like a wall (with a faint crack) but the hero can walk into it; the whole
 ## connected passage then opens. Solid for everything else until it is found.
-enum Terrain { NONE, WALL, DIRT, SECRET }
+## CRACK: a wall with a snake-sized crack (only the friend snake passes). DOOR: a stone door,
+## solid until the friend snake opens it (Developer guide room 1).
+enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR }
 
 const UP := Vector2i(0, -1)
 const DOWN := Vector2i(0, 1)
@@ -38,8 +40,12 @@ const ICE_SIZE := 2
 
 ## Diamonds inside a gold chest (counted in diamonds_total from the start).
 const GOLD_CHEST_DIAMONDS := 3
-## A blue chest holds the room's main diamond: it counts as one diamond.
-const BLUE_CHEST_DIAMONDS := 1
+## A blue chest (main chest) holds the room's key diamond: not a fragment, it sets SimState.has_key.
+const BLUE_CHEST_DIAMONDS := 0
+## Hero lives per room (the controller counts them; undo never gives one back).
+const LIVES := 3
+## Fragment shapes (art fragment_neon_01..10): the n-th fragment in reading order gets shape n % 10.
+const FRAGMENT_SHAPES := 10
 
 ## Level characters (contract 7.5).
 const CHAR_WALL := "#"
@@ -58,4 +64,9 @@ const CHAR_EXIT := "X"
 const CHAR_SECRET := "S"
 const CHAR_CHEST_GOLD := "G"
 const CHAR_CHEST_BLUE := "B"
-const VALID_CHARS := "#.-O*EIDPRLXSGB"
+## Room 1 guide additions (levels/tools/convert_guide_map.py writes them).
+const CHAR_HIDDEN_CHEST := "H"   # gold chest drawn as a cracked wall until the friend snake reveals it
+const CHAR_FRIEND := "F"         # trapped snake that becomes the friend
+const CHAR_CRACK := "K"          # wall with a snake-sized crack
+const CHAR_DOOR := "Q"           # stone door
+const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQ"

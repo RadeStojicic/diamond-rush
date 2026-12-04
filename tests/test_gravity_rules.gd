@@ -128,15 +128,22 @@ func test_a_stack_falls_together() -> void:
 
 func test_room1_is_at_rest_when_loaded() -> void:
 	var s := LevelLoader.load_level("room1").state
-	var before := _resting_cells(s)
+	# A boulder resting on a snake drops once the snake crawls away (the guide map has one).
+	var on_snake: Array[int] = []
+	for obj: SimObject in s.objects.values():
+		var below := s.object_at(obj.cell + SimTypes.DOWN)
+		if below != null and below.kind == SimTypes.Kind.SNAKE:
+			on_snake.append(obj.id)
+	var before := _resting_cells(s, on_snake)
 	var events := _ticks(s, 30)
-	assert_eq(_resting_cells(s), before, "no boulder/diamond moves without the player (snakes patrol)")
-	assert_true(events.is_empty(), "no events")
+	assert_eq(_resting_cells(s, on_snake), before, "no boulder/fragment moves without the player (snakes patrol)")
+	var others := events.filter(func(e: Dictionary) -> bool: return e["type"] != "object_landed")
+	assert_true(others.is_empty(), "no other events: %s" % [others])
 
 
-func _resting_cells(s: SimState) -> Dictionary:
+func _resting_cells(s: SimState, skip: Array[int] = []) -> Dictionary:
 	var cells := {}
 	for obj: SimObject in s.objects.values():
-		if obj.kind != SimTypes.Kind.SNAKE:
+		if obj.kind != SimTypes.Kind.SNAKE and not skip.has(obj.id):
 			cells[obj.id] = obj.cell
 	return cells

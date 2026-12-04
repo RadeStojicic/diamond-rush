@@ -3,7 +3,7 @@ extends RefCounted
 ## Rotation chambers (Plan A section 6, proposal 1.2 and 2).
 ##
 ## - The hero finishes a step onto an R (clockwise) or L (counter-clockwise) block that lies inside
-##   a chamber, and the block has not been used since the hero stepped onto it: a rotation is
+##   a chamber, or onto a chamber's plate outside it (level JSON "plate"), and the block has not been used since the hero stepped onto it: a rotation is
 ##   requested (SimState.rot_chamber). R/L blocks outside every chamber do nothing.
 ## - While it is requested the hero takes no input; everything else keeps ticking until the
 ##   chamber is settled (see is_settled). Then the sim emits "rotation_ready" and freezes
@@ -25,7 +25,7 @@ static func try_request(state: SimState) -> bool:
 		return false
 	if hero.on_rot_block_used:
 		return false
-	var chamber := chamber_at(state, hero.cell)
+	var chamber: int = state.plates.get(hero.cell, chamber_at(state, hero.cell))
 	if chamber < 0:
 		return false
 	hero.on_rot_block_used = true

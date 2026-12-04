@@ -1,0 +1,117 @@
+extends TestCase
+## Rules from the room 1 Developer guide: exit = fragments + key diamond, hidden chest, rotation
+## plate outside its room, rising water, the friendly snake.
+
+
+func _state(txt: String, json := "") -> SimState:
+	var result := LevelLoader.parse("t", txt, json)
+	assert_true(result.ok(), result.error)
+	return result.state
+
+
+func _run(s: SimState, ticks: int, input := SimInput.new()) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	for i in ticks:
+		if s.rot_ready:
+			RotationRules.apply(s)
+		events.append_array(Sim.tick(s, input))
+	return events
+
+
+static func _types(events: Array[Dictionary]) -> Array[String]:
+	var out: Array[String] = []
+	for e in events:
+		out.append(e["type"])
+	return out
+
+
+func test_exit_needs_the_fragments_and_the_key_diamond() -> void:
+	var s := _state("######\n#P*-X#\n#B####\n######")
+	assert_true(s.key_required, "a main chest makes the key required")
+	_run(s, 12, SimInput.new(Vector2i.RIGHT))
+	assert_eq(s.diamonds_collected, 1, "fragment taken")
+	assert_true(not s.exit_open, "still closed without the key")
+	var bump := _run(s, 30, SimInput.new(Vector2i.RIGHT))
+	assert_true(_types(bump).has("exit_locked"), "walking into the closed gate says so")
+	_run(s, 40, SimInput.new(Vector2i.LEFT))
+	var events := _run(s, 12, SimInput.new(Vector2i.DOWN))
+	assert_true(s.has_key, "key from the main chest")
+	assert_true(_types(events).has("exit_opened"), "the key opens the exit")
+
+
+func test_fragments_needed_is_less_than_all() -> void:
+	var s := _state("#######\n#P**-X#\n#######", "{\"fragments_needed\": 1}")
+	assert_eq(s.needed(), 1, "1 of 2")
+	var events := _run(s, 6, SimInput.new(Vector2i.RIGHT))
+	assert_true(s.exit_open, "open after the first fragment")
+	var collected := events.filter(func(e: Dictionary) -> bool: return e["type"] == "diamond_collected")
+	assert_eq(collected[0]["total"], 1, "the HUD counts towards fragments_needed")
+
+
+func test_fragments_get_the_ten_shapes_in_reading_order() -> void:
+	var s := _state("##############\n#P***********#\n##############")
+	assert_eq(s.object_at(Vector2i(2, 1)).data["shape"], 0, "first")
+	assert_eq(s.object_at(Vector2i(11, 1)).data["shape"], 9, "tenth")
+	assert_eq(s.object_at(Vector2i(12, 1)).data["shape"], 0, "eleventh starts again")
+
+
+func test_hidden_chest_opens_only_after_it_is_revealed() -> void:
+	var s := _state("#####\n#PH-#\n#####")
+	var chest := s.object_at(Vector2i(2, 1))
+	assert_true(HeroRules.is_chest_hidden(chest), "hidden")
+	assert_eq(s.diamonds_total, SimTypes.GOLD_CHEST_DIAMONDS, "its fragments count")
+	_run(s, 20, SimInput.new(Vector2i.RIGHT))
+	assert_true(not HeroRules.is_chest_open(chest), "a wall does not open")
+	chest.data.erase("hidden")
+	_run(s, 4, SimInput.new(Vector2i.RIGHT))
+	assert_true(HeroRules.is_chest_open(chest), "opens once revealed")
+	assert_eq(s.diamonds_collected, 3, "3 fragments")
+
+
+func test_plate_outside_turns_its_room() -> void:
+	var json := "{\"chambers\": [{\"x\": 1, \"y\": 1, \"size\": 3, \"plate\": {\"x\": 4, \"y\": 3}}]}"
+	var s := _state("#######\n#--#--#\n#--#P-#\n#--#R-#\n#######", json)
+	assert_eq(s.plates.get(Vector2i(4, 3), -1), 0, "plate belongs to chamber 0")
+	var events := _run(s, 20, SimInput.new(Vector2i.DOWN))
+	assert_true(_types(events).has("rotation_ready"), "stepping on the plate turns the room")
+	_run(s, 2)
+	assert_eq(s.get_terrain(Vector2i(1, 3)), SimTypes.Terrain.WALL, "the wall column is now the bottom row")
+	assert_eq(s.hero.cell, Vector2i(4, 3), "the hero stays outside")
+	var again := _run(s, 20, SimInput.new(Vector2i.DOWN))
+	assert_true(not _types(again).has("rotation_ready"), "standing on it does not turn it again")
+
+
+func test_water_rises_and_drowns_the_hero() -> void:
+	var s := _state("#####\n#---#\n#---#\n#P--#\n#####", "{\"water\": {\"x\": 1, \"y\": 1, \"w\": 3, \"h\": 3, \"ticks\": 2}}")
+	assert_eq(s.water_row, 4, "dry")
+	_run(s, 10)
+	assert_eq(s.water_row, 4, "does not rise before the escape starts")
+	s.water_running = true
+	var before := s.duplicate_deep()
+	var events := _run(s, 3)
+	assert_eq(s.water_row, 3, "one row per water_ticks")
+	assert_true(s.hero_dead and s.death_cause == "water", "drowned at row 3")
+	assert_true(_types(events).has("water_rose"), "water_rose")
+	assert_eq(before.water_row, 4, "snapshots keep their water level")
+
+
+func test_water_stops_at_the_top_of_its_zone() -> void:
+	var s := _state("#####\n#-P-#\n#---#\n#---#\n#####", "{\"water\": {\"x\": 1, \"y\": 2, \"w\": 3, \"h\": 2, \"ticks\": 1}}")
+	s.water_running = true
+	_run(s, 10)
+	assert_eq(s.water_row, 2, "stops at the zone top")
+	assert_true(not s.hero_dead, "the hero above the zone is safe")
+
+
+func test_friend_snake_is_freed_by_cutting_a_bush_next_to_it() -> void:
+	var s := _state("#######\n#F.---#\n#-P---#\n#######")
+	assert_eq(s.friend.state, SimFriend.State.TRAPPED, "trapped")
+	assert_true(HeroRules.can_enter(s, Vector2i(1, 1)), "it never blocks the hero")
+	var events := _run(s, 10, SimInput.new(Vector2i.UP))
+	events.append_array(_run(s, 2))
+	assert_true(_types(events).has("friend_freed"), "friend_freed")
+	assert_eq(s.friend.state, SimFriend.State.FOLLOW, "follows after the bush next to it is cut")
+	_run(s, 30, SimInput.new(Vector2i.RIGHT))
+	_run(s, 20)
+	assert_eq(s.hero.cell, Vector2i(5, 1), "hero walked to the end")
+	assert_true(s.friend.cell.x >= 3 and s.friend.cell.x <= 4, "snake 1-2 cells behind: %s" % s.friend.cell)

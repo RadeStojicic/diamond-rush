@@ -26,6 +26,9 @@ const COL_NOTE := COL_WALL + WALL_VARIANTS
 const COL_BUSH := COL_NOTE + NOTE_VARIANTS
 ## Secret wall: a wall with a faint crack (square column; in SRC_TALL the column after the tops).
 const COL_SECRET := COL_BUSH + BUSH_VARIANTS
+## Snake crack ('K') and stone door ('Q'); generated until the new wall tiles arrive.
+const COL_CRACK := COL_SECRET + 1
+const COL_DOOR := COL_CRACK + 1
 const COL_SECRET_TOP := TALL_VARIANTS
 ## How dark the crack is (1 = invisible). Players should be able to spot it, barely.
 const CRACK_SHADE := 0.62
@@ -34,6 +37,12 @@ const FLOOR_VARIANTS := 2
 ## Diamond shine: frames 1-3 are short, the last one is the long pause between glints.
 const SHINE_FRAME_TIMES: Array[float] = [0.09, 0.09, 0.09, 1.0]
 const SNAKE_FPS := 6.0
+## Neon fragments pulse (guide: 4 frames at 6 fps, each fragment starts on its own frame).
+const FRAGMENT_FPS := 6.0
+const WATER_BODY_FPS := 4.0
+const WATER_SURFACE_FPS := 8.0
+## Key diamond of each theme's main chest (README_KEY_ITEMS).
+const KEY_COLORS := { "jungle": "blue", "ice": "yellow", "memory": "green" }
 
 var theme := ""
 ## True when the theme's own wall/floor pictures were found (false = placeholder boxes).
@@ -49,8 +58,24 @@ var boulders: Array[Texture2D] = []
 var diamond_frames: Array[Texture2D] = []
 var snake_frames: Array[Texture2D] = []
 var snake_squashed: Texture2D
-## The cracked wall picture (the secret passage crumbling when found).
+## The cracked wall picture (the secret passage crumbling when found; also the hidden chest).
 var secret_wall: Texture2D
+## Stone door slab (slides up when opened, drops when it slams).
+var door_slab: Texture2D
+## 10 fragment shapes x pulse frames (empty: the diamond pictures are used).
+var fragment_frames: Array = []
+var fragment_scale := 1.0
+## Chest art: closed, opening, open (null: placeholder chests).
+var chest_frames: Array[Texture2D] = []
+## Key diamond of this theme: picture, then shine frames.
+var key_frames: Array[Texture2D] = []
+var water_body: Array[Texture2D] = []
+var water_surface: Array[Texture2D] = []
+var water_bubble: Array[Texture2D] = []
+var water_splash: Array[Texture2D] = []
+var water_leak: Array[Texture2D] = []
+var heart: Texture2D
+var glow: Texture2D
 ## Scale for object sprites: ART_SCALE for 96 px art, 1.0 for 48 px placeholders.
 var boulder_scale := 1.0
 var diamond_scale := 1.0
@@ -131,6 +156,10 @@ func _build(p_theme: String) -> void:
 	var cracked := cracked_copy(walls[1 % walls.size()], 0)
 	square.append(cracked)
 	secret_wall = ImageTexture.create_from_image(cracked)
+	square.append(snake_crack_copy(walls[2 % walls.size()]))
+	var slab := door_image(walls[0])
+	square.append(slab)
+	door_slab = ImageTexture.create_from_image(slab)
 	tops.append(cracked_copy(tops[0], TALL_RISE))
 	_add_strip(terrain_set, SRC_SQUARE, square, Vector2i(SOURCE, SOURCE), 0)
 	_add_strip(terrain_set, SRC_TALL, tops, Vector2i(SOURCE, SOURCE + TALL_RISE), TALL_RISE / 2)
@@ -154,6 +183,114 @@ func _build(p_theme: String) -> void:
 	if snake_frames.is_empty():
 		snake_frames = [PlaceholderArt.object_texture(SimTypes.Kind.SNAKE)]
 	snake_squashed = _load("res://assets/objects/snake_squashed.png")
+
+	fragment_frames = _fragment_frames()
+	fragment_scale = ART_SCALE
+	chest_frames = _object_frames(["chest_closed", "chest_opening", "chest_open"])
+	if chest_frames.size() < 3:
+		chest_frames = []
+	var key_color: String = KEY_COLORS.get(p_theme, "blue")
+	key_frames = _object_frames(["diamond_%s_big" % key_color, "diamond_%s_big_shine_1" % key_color,
+		"diamond_%s_big_shine_2" % key_color, "diamond_%s_big_shine_3" % key_color, "diamond_%s_big_shine_4" % key_color])
+	water_body = _object_frames(["water/water_body_1", "water/water_body_2", "water/water_body_3", "water/water_body_4"])
+	water_surface = _object_frames(["water/water_surface_1", "water/water_surface_2", "water/water_surface_3", "water/water_surface_4"])
+	water_bubble = _object_frames(["water/water_bubble_1", "water/water_bubble_2", "water/water_bubble_3"])
+	water_splash = _object_frames(["water/water_splash_1", "water/water_splash_2", "water/water_splash_3", "water/water_splash_4"])
+	water_leak = _object_frames(["water/water_leak_1", "water/water_leak_2", "water/water_leak_3", "water/water_leak_4"])
+	heart = ImageTexture.create_from_image(heart_image())
+	glow = ImageTexture.create_from_image(glow_image(key_color))
+
+
+## Fragment `shape` (0..9) at time `t`; null when there is no fragment art.
+func fragment_frame(shape: int, t: float, seed_offset: float) -> Texture2D:
+	if fragment_frames.is_empty():
+		return null
+	var frames: Array = fragment_frames[shape % fragment_frames.size()]
+	return frames[int(floor(t * FRAGMENT_FPS + seed_offset * frames.size())) % frames.size()]
+
+
+## Water frame of `frames` at time `t` (body 4 fps, surface 8 fps).
+static func anim_frame(frames: Array[Texture2D], t: float, fps: float) -> Texture2D:
+	return frames[int(floor(t * fps)) % frames.size()] if not frames.is_empty() else null
+
+
+## fragment_neon_NN_<name>_pulse_1..4.png for NN = 01..10 (any names), in shape order.
+static func _fragment_frames() -> Array:
+	var dir := "res://assets/objects/fragments/"
+	var files := ResourceLoader.list_directory(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray()
+	var shapes: Array = []
+	for n in range(1, SimTypes.FRAGMENT_SHAPES + 1):
+		var prefix := "fragment_neon_%02d_" % n
+		var frames: Array[Texture2D] = []
+		for k in range(1, 5):
+			for f in files:
+				if f.begins_with(prefix) and f.ends_with("_pulse_%d.png" % k):
+					frames.append(load(dir + f) as Texture2D)
+					break
+		if frames.is_empty():
+			return []
+		shapes.append(frames)
+	return shapes
+
+
+## A wall picture with a dark snake-sized hole at the bottom (the friend snake slips in).
+static func snake_crack_copy(img: Image) -> Image:
+	var copy := cracked_copy(img, 0)
+	var dark := Color(0.03, 0.03, 0.02)
+	for y in range(62, 92):
+		var half := int(6 + (y - 62) * 0.45)
+		for x in range(48 - half, 48 + half):
+			copy.set_pixel(x, y, dark.lerp(copy.get_pixel(x, y), 0.15 if absi(x - 48) < half - 3 else 0.6))
+	return copy
+
+
+## Stone door: a smooth slab with a frame, grooves and a bolt ring (placeholder for stone_door.png).
+static func door_image(wall: Image) -> Image:
+	var img := Image.create(SOURCE, SOURCE, false, Image.FORMAT_RGBA8)
+	var base := Color(0.36, 0.33, 0.27)
+	img.fill(Color(0.14, 0.12, 0.09))
+	img.fill_rect(Rect2i(6, 4, 84, 92), base)
+	img.fill_rect(Rect2i(6, 4, 84, 4), base.lightened(0.25))
+	img.fill_rect(Rect2i(6, 4, 4, 92), base.lightened(0.15))
+	img.fill_rect(Rect2i(86, 4, 4, 92), base.darkened(0.35))
+	for y: int in [30, 56, 82]:
+		img.fill_rect(Rect2i(10, y, 76, 2), base.darkened(0.3))
+	# bolt ring the snake coils around
+	for a in 48:
+		var p := Vector2(48, 44) + Vector2.from_angle(a * TAU / 48) * 9
+		img.fill_rect(Rect2i(int(p.x) - 1, int(p.y) - 1, 3, 3), Color(0.62, 0.52, 0.3))
+	# keep a hint of the theme's stone colour
+	if wall != null and wall.get_width() >= SOURCE:
+		for y in range(0, SOURCE, 2):
+			for x in range(0, SOURCE, 2):
+				var c := img.get_pixel(x, y)
+				img.set_pixel(x, y, c.lerp(wall.get_pixel(x, y), 0.12))
+	return img
+
+
+## Small red heart (friend snake).
+static func heart_image() -> Image:
+	var img := Image.create(32, 28, false, Image.FORMAT_RGBA8)
+	for y in 28:
+		for x in 32:
+			var p := Vector2(x - 15.5, y - 10.0) / 14.0
+			var v := pow(p.x * p.x + p.y * p.y - 0.3, 3.0) - p.x * p.x * pow(-p.y + 0.15, 3.0)
+			if v <= 0.0:
+				img.set_pixel(x, y, Color(0.95, 0.2, 0.3) if p.y < 0.1 or absf(p.x) < 0.5 else Color(0.8, 0.1, 0.2))
+	img.set_pixel(10, 6, Color(1, 0.8, 0.85))
+	img.set_pixel(11, 6, Color(1, 0.8, 0.85))
+	return img
+
+
+## Soft round glow behind a reward (blue / yellow / green).
+static func glow_image(color_name: String) -> Image:
+	var tint := { "blue": Color(0.45, 0.75, 1.0), "yellow": Color(1.0, 0.85, 0.35), "green": Color(0.5, 1.0, 0.55) }.get(color_name, Color(0.45, 0.75, 1.0)) as Color
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var d := Vector2(x - 63.5, y - 63.5).length() / 64.0
+			img.set_pixel(x, y, Color(tint, clampf(1.0 - d, 0.0, 1.0) ** 2 * 0.8))
+	return img
 
 
 func _tile_path(thing: String, n: int) -> String:

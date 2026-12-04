@@ -4,8 +4,9 @@ extends Camera2D
 ## and centres levels that are smaller than the view. Positions are in Level-local pixels.
 ## One tile is always Consts.TILE level pixels; the camera zoom then enlarges the world on screen.
 
-## Camera zoom (agreed with Developer B at Sync 1): 1.5 shows about 17x10 tiles on 16:9.
-@export var zoom_level := 1.5
+## Camera zoom. Room 1 Developer guide: about 27x15 tiles on 1280x720 = zoom 1 with 48 px tiles
+## (Sync 1 had 1.5, about 17x10 tiles).
+@export var zoom_level := 1.0
 ## Part of the view (per axis) the target can move inside without the camera following.
 @export var dead_zone := Vector2(0.2, 0.2)
 
@@ -17,6 +18,8 @@ var follow_exact := false
 var level_size := Vector2.ZERO
 ## Pixels above row 0 that may be shown too (the temple facade), 0 = none.
 var level_top := 0.0
+## Continuous shake in screen pixels (water escape), on top of shake(); 0 = off.
+var rumble := 0.0
 
 var _center := Vector2.ZERO
 var _shake_strength := 0.0
@@ -66,11 +69,13 @@ func shake(strength: float, duration: float) -> void:
 
 
 func _update_shake(delta: float) -> void:
-	if _shake_time <= 0.0:
+	var amount := rumble / zoom.x
+	if _shake_time > 0.0:
+		_shake_time -= delta
+		amount += _shake_strength * maxf(_shake_time, 0.0) / _shake_duration
+	if amount <= 0.0:
 		offset = Vector2.ZERO
 		return
-	_shake_time -= delta
-	var amount := _shake_strength * maxf(_shake_time, 0.0) / _shake_duration
 	offset = Vector2(randf_range(-amount, amount), randf_range(-amount, amount)).round()
 
 
