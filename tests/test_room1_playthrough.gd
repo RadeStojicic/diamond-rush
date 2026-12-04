@@ -6,13 +6,22 @@ extends TestCase
 
 const MAX_TICKS_PER_LEG := 3000
 
-## Corridors the bot must not walk along (snakes patrol there).
-const SNAKE_CORRIDOR_B := Rect2i(13, 33, 18, 1)
-const SNAKE_CORRIDOR_D := Rect2i(36, 21, 17, 1)
+## Corridors the bot must not walk along (snakes patrol there; (11,24) is the bush that keeps the
+## snake out of the starting cave).
+const SNAKE_CORRIDOR_B := Rect2i(11, 24, 13, 1)
+const SNAKE_CORRIDOR_D := Rect2i(20, 15, 14, 1)
+## The rotation chamber (room1.json) and its R block; other legs must not wander through it.
+const CHAMBER := Rect2i(14, 3, 7, 7)
+const CHAMBER_R := Vector2i(17, 6)
+## The bush holding the boulder in the exit room.
+const EXIT_BUSH := Rect2i(29, 4, 1, 1)
 
 var _s: SimState
 var _error := ""
 var _log: PackedStringArray = []
+var _rotations := 0
+var _chests := 0
+var _secrets := 0
 
 
 func test_room1_can_be_completed() -> void:
@@ -22,53 +31,79 @@ func test_room1_can_be_completed() -> void:
 	var total := _s.diamonds_total
 	assert_true(total >= 10, "enough diamonds to explore for (%d)" % total)
 
-	# A: starting cave
-	_go(Vector2i(9, 33))
-	_go(Vector2i(13, 30))
-	# B: tunnel above the snake corridor, drop the boulder once the snake is on the left
-	_go(Vector2i(18, 32), [SNAKE_CORRIDOR_B])
-	_wait_for_snake(Vector2i(22, 33), func(snake: SimObject) -> bool: return snake.cell.x <= 16 and snake.dir.x < 0)
-	_go(Vector2i(20, 32), [SNAKE_CORRIDOR_B])
-	_go(Vector2i(26, 32), [SNAKE_CORRIDOR_B])
-	_go(Vector2i(26, 33))
-	_go(Vector2i(30, 33))
-	_expect_object(Vector2i(19, 33), SimTypes.Kind.BOULDER, "dropped boulder cuts the corridor")
-	# push the boulder that blocks the way to the right-hand cave
-	_go(Vector2i(33, 33))
+	# A: starting cave and the bush patch next to it
+	_go(Vector2i(7, 24))
+	_go(Vector2i(10, 24), [SNAKE_CORRIDOR_B])
+	# B: bush tunnel over the snake corridor; drop the boulder once the snake is on the left
+	_go(Vector2i(16, 23), [SNAKE_CORRIDOR_B])
+	_wait_for_snake(Vector2i(18, 24), func(snake: SimObject) -> bool: return snake.cell.x <= 15 and snake.dir.x < 0)
+	_go(Vector2i(18, 23), [SNAKE_CORRIDOR_B])
+	_idle(3 * Consts.STEP_TICKS)  # let it fall into the corridor
+	_expect_object(Vector2i(17, 24), SimTypes.Kind.BOULDER, "dropped boulder cuts the corridor")
+	_go(Vector2i(22, 23), [SNAKE_CORRIDOR_B])
+	_go(Vector2i(20, 24))
+	_go(Vector2i(23, 24))
+	# push the boulder into the right-hand cave
+	_go(Vector2i(24, 24))
 	_push(Vector2i.RIGHT, 4)
-	# F: right-hand cave, then the shaft up
-	_go(Vector2i(44, 33))
-	_go(Vector2i(47, 23))
-	# D: around the snake ledge, drop the boulder once the snake is on the left
-	_go(Vector2i(53, 20), [SNAKE_CORRIDOR_D])
-	_wait_for_snake(Vector2i(40, 21), func(snake: SimObject) -> bool: return snake.cell.x <= 40 and snake.dir.x < 0)
-	_go(Vector2i(43, 20), [SNAKE_CORRIDOR_D])
-	_idle(2 * Consts.STEP_TICKS)  # let it fall into the corridor
-	_expect_object(Vector2i(44, 21), SimTypes.Kind.BOULDER, "dropped boulder cuts the ledge corridor")
-	_go(Vector2i(52, 21), [Rect2i(36, 21, 8, 1)])
-	_go(Vector2i(38, 18), [SNAKE_CORRIDOR_D])
+	# F: right-hand cave, then the bush shaft up
+	_go(Vector2i(33, 24))
+	_go(Vector2i(34, 14), [SNAKE_CORRIDOR_D])
+	# D: walk over the snake ledge, drop the boulder once the snake is on the left
+	_go(Vector2i(29, 14), [SNAKE_CORRIDOR_D])
+	_wait_for_snake(Vector2i(24, 15), func(snake: SimObject) -> bool: return snake.cell.x <= 26 and snake.dir.x < 0)
+	_go(Vector2i(27, 14), [SNAKE_CORRIDOR_D])
+	_idle(3 * Consts.STEP_TICKS)
+	_expect_object(Vector2i(28, 15), SimTypes.Kind.BOULDER, "dropped boulder cuts the ledge corridor")
+	_go(Vector2i(31, 15), [Rect2i(20, 15, 9, 1)])
+	_go(Vector2i(32, 15), [Rect2i(20, 15, 9, 1)])
 	# C: rolling hall (take a diamond from under its boulder and step away)
-	_go(Vector2i(18, 21), [SNAKE_CORRIDOR_D])
-	_go(Vector2i(16, 21))
-	_go(Vector2i(18, 21))
-	_go(Vector2i(21, 21))
-	_go(Vector2i(24, 22))
-	# up to the top layer, around the boulder over the shaft
-	_go(Vector2i(30, 8))
-	_go(Vector2i(31, 4))
-	# E: vault
-	_go(Vector2i(11, 8))
-	_go(Vector2i(8, 8))
-	_go(Vector2i(5, 8))
+	_go(Vector2i(13, 14), [SNAKE_CORRIDOR_D])
+	_go(Vector2i(6, 14))
+	_go(Vector2i(4, 14))
+	_go(Vector2i(6, 14))
+	_go(Vector2i(9, 14))
+	_go(Vector2i(12, 15))
+	# secret room under the hall floor (cracked stone at (7,16)), gold chest
+	_go(Vector2i(7, 15))
+	_go(Vector2i(7, 17))
+	_expect_secrets(1)
+	_go(Vector2i(5, 18))
+	_go(Vector2i(3, 18))
+	_open(Vector2i.LEFT)
+	_go(Vector2i(7, 15))
+	# up the bush shaft to the top tunnel; secret room behind the cracked wall at (7,6)
+	_go(Vector2i(11, 6))
+	_go(Vector2i(6, 6))
+	_expect_secrets(2)
+	_go(Vector2i(3, 6))
+	_open(Vector2i.LEFT)
+	# G: rotation chamber. Turn it so the sealed niche drops its diamond onto the hero,
+	# then step off and on again: the second turn brings the side doorways back.
+	_go(Vector2i(13, 6), [CHAMBER])
+	var before := _s.diamonds_collected
+	_go(CHAMBER_R)
+	_expect_rotations(1)
+	_idle(6 * Consts.STEP_TICKS)  # the niche diamond falls through the open roof
+	if _error.is_empty() and _s.diamonds_collected != before + 1:
+		_fail("the niche diamond did not reach the hero")
+	_go(CHAMBER_R + Vector2i.RIGHT)
+	_go(CHAMBER_R)
+	_expect_rotations(2)
+	_idle(4 * Consts.STEP_TICKS)  # let the loose boulder land
+	_go(Vector2i(21, 6))
+	# exit room: the blue chest with the main diamond
+	_go(Vector2i(33, 5), [CHAMBER, EXIT_BUSH])
+	_open(Vector2i.RIGHT)
 	# exit
+	assert_eq(_chests, 3, "every chest opened")
 	assert_eq(_s.diamonds_collected, total, "all diamonds before the exit")
 	assert_true(_s.exit_open, "exit open")
-	_go(Vector2i(52, 5))
+	_go(Vector2i(30, 0), [CHAMBER, EXIT_BUSH])  # the exit under the temple gate
 	_idle(Consts.STEP_TICKS + 1)
 
 	assert_eq(_error, "", "playthrough failed:\n        " + "\n        ".join(_log))
 	assert_true(_s.completed, "level completed")
-
 
 # ---- bot ----
 
@@ -108,6 +143,24 @@ func _push(dir: Vector2i, pushes: int) -> void:
 	_fail("could only push %d of %d times" % [done, pushes])
 
 
+## Walks into the chest in `dir` (the hero stands next to it) until it opens.
+func _open(dir: Vector2i) -> void:
+	if not _error.is_empty():
+		return
+	_log.append("open chest %s" % dir)
+	var before := _chests
+	for i in 40:
+		_tick(SimInput.new(dir))
+		if _chests > before or not _error.is_empty():
+			return
+	_fail("no chest opened at %s" % (_s.hero.cell + dir))
+
+
+func _expect_secrets(count: int) -> void:
+	if _error.is_empty() and _secrets < count:
+		_fail("found %d secret passages, expected %d" % [_secrets, count])
+
+
 func _wait_for_snake(start_cell: Vector2i, ready: Callable) -> void:
 	if not _error.is_empty():
 		return
@@ -129,7 +182,16 @@ func _idle(n: int) -> void:
 
 
 func _tick(input: SimInput) -> Array[Dictionary]:
+	if _s.rot_ready:
+		# The controller would play the 0.85 s animation here; the bot turns the chamber at once.
+		RotationRules.apply(_s)
+		_rotations += 1
 	var events := Sim.tick(_s, input)
+	for e in events:
+		if e["type"] == "chest_opened":
+			_chests += 1
+		elif e["type"] == "secret_found":
+			_secrets += 1
 	if _s.hero_dead and _error.is_empty():
 		_fail("hero died (%s) at %s" % [_s.death_cause, _s.hero.cell])
 	return events
@@ -138,6 +200,16 @@ func _tick(input: SimInput) -> Array[Dictionary]:
 func _fail(message: String) -> void:
 	_error = message
 	_log.append("FAILED: " + message)
+
+
+## Waits (max 100 ticks) until the chamber has turned `count` times in total.
+func _expect_rotations(count: int) -> void:
+	for i in 100:
+		if not _error.is_empty() or _rotations >= count:
+			break
+		_tick(SimInput.new())
+	if _error.is_empty() and _rotations < count:
+		_fail("chamber turned %d times, expected %d" % [_rotations, count])
 
 
 func _expect_object(cell: Vector2i, kind: SimTypes.Kind, what: String) -> void:

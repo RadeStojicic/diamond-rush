@@ -84,6 +84,14 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.add_object(SimTypes.Kind.SNAKE, cell).dir = SimTypes.SNAKE_START_DIR
 				SimTypes.CHAR_BIG_DIAMOND:
 					state.add_object(SimTypes.Kind.BIG_DIAMOND, cell)
+				SimTypes.CHAR_SECRET:
+					state.set_terrain(cell, SimTypes.Terrain.SECRET)
+				SimTypes.CHAR_CHEST_GOLD:
+					state.add_object(SimTypes.Kind.CHEST_GOLD, cell)
+					state.diamonds_total += SimTypes.GOLD_CHEST_DIAMONDS
+				SimTypes.CHAR_CHEST_BLUE:
+					state.add_object(SimTypes.Kind.CHEST_BLUE, cell)
+					state.diamonds_total += SimTypes.BLUE_CHEST_DIAMONDS
 				SimTypes.CHAR_HERO:
 					state.hero.cell = cell
 				SimTypes.CHAR_ROT_CW:
@@ -100,6 +108,7 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 						state.add_object(SimTypes.Kind.ICE, cell, SimTypes.ICE_SIZE)
 
 	state.exit_open = state.diamonds_total == 0  # nothing to collect: the exit starts open
+	mark_hidden_rooms(state)
 
 	if not json_text.strip_edges().is_empty():
 		var json_error := _apply_json(state, json_text, json_source)
@@ -109,6 +118,57 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 	var result := Result.new()
 	result.state = state
 	return result
+
+
+## Marks secret rooms: open cells next to a secret wall that the hero cannot reach from the start
+## without going through a secret wall (objects and vines count as passable here). The renderer
+## draws them as rock until HeroRules.reveal_secret() uncovers them.
+static func mark_hidden_rooms(state: SimState) -> void:
+	var reachable := _flood(state, [state.hero.cell], PackedByteArray())
+	for i in state.terrain.size():
+		if state.terrain[i] != SimTypes.Terrain.SECRET:
+			continue
+		var seeds: Array[Vector2i] = []
+		for d in SimTypes.DIRS:
+			var n := state.cell_at(i) + d
+			if _passable(state, n) and reachable[state.index(n)] == 0 and state.hidden[state.index(n)] == 0:
+				seeds.append(n)
+		if seeds.is_empty():
+			continue
+		var room := _flood(state, seeds, reachable)
+		for j in room.size():
+			if room[j] != 0:
+				state.hidden[j] = 1
+
+
+static func _passable(state: SimState, cell: Vector2i) -> bool:
+	if not state.in_bounds(cell):
+		return false
+	var terrain := state.get_terrain(cell)
+	return terrain != SimTypes.Terrain.WALL and terrain != SimTypes.Terrain.SECRET
+
+
+## Cells reachable from `seeds` over passable cells, never entering cells set in `blocked`.
+static func _flood(state: SimState, seeds: Array[Vector2i], blocked: PackedByteArray) -> PackedByteArray:
+	var seen := PackedByteArray()
+	seen.resize(state.terrain.size())
+	seen.fill(0)
+	var queue: Array[Vector2i] = []
+	for s in seeds:
+		if _passable(state, s):
+			seen[state.index(s)] = 1
+			queue.append(s)
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		for d in SimTypes.DIRS:
+			var n := c + d
+			if not _passable(state, n) or seen[state.index(n)] != 0:
+				continue
+			if not blocked.is_empty() and blocked[state.index(n)] != 0:
+				continue
+			seen[state.index(n)] = 1
+			queue.append(n)
+	return seen
 
 
 ## Splits text into rows; accepts \n and \r\n and ignores trailing empty lines only.

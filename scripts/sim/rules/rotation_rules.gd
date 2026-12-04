@@ -97,6 +97,7 @@ static func rotate_chamber(state: SimState, rect: Rect2i, clockwise: bool) -> vo
 	var terrain := state.terrain.duplicate()
 	var floors := state.floors.duplicate()
 	var messages := state.messages.duplicate()
+	var hidden := state.hidden.duplicate()
 	for y in range(rect.position.y, rect.end.y):
 		for x in range(rect.position.x, rect.end.x):
 			var from := Vector2i(x, y)
@@ -105,10 +106,12 @@ static func rotate_chamber(state: SimState, rect: Rect2i, clockwise: bool) -> vo
 			terrain[i] = state.terrain[j]
 			floors[i] = state.floors[j]
 			messages[i] = state.messages[j]
+			hidden[i] = state.hidden[j]
 			state.grid[j] = -1
 	state.terrain = terrain
 	state.floors = floors
 	state.messages = messages
+	state.hidden = hidden
 
 	for obj: SimObject in state.objects.values():
 		if not rect.has_point(obj.cell):

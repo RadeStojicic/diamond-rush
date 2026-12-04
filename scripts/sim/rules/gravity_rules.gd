@@ -12,6 +12,7 @@ extends RefCounted
 ##   a diamond is collected.
 ## - When a fall ends on something: object_landed.
 ## - A falling boulder that reaches a snake kills it (snake_killed) and keeps falling.
+## - A falling boulder that lands on the 2×2 ice block shatters it (ice_broken) and keeps falling.
 ## - Rolling (Plan A 3.1): an object resting on a resting boulder/diamond rolls left first, then
 ##   right, after a short wobble. Never off walls, vines, snakes, ice or the hero.
 
@@ -30,6 +31,12 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 			return
 		if state.objects.has(obj.id):  # not collected earlier this tick
 			_update(state, obj, events)
+
+
+## Only a boulder that has really fallen onto the ice breaks it: not one pushed onto it, not a
+## diamond, not one that only rolled sideways onto it.
+static func breaks_ice(obj: SimObject) -> bool:
+	return obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0 and obj.dir == SimTypes.DOWN
 
 
 static func is_heavy(kind: SimTypes.Kind) -> bool:
@@ -63,6 +70,12 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 		return
 
 	var under := state.object_at(below)
+	if under != null and under.kind == SimTypes.Kind.ICE and breaks_ice(obj):
+		# A boulder falling onto the ice block shatters all of it and keeps falling (Plan A 5.2).
+		state.remove_object(under)
+		events.append({ "type": "ice_broken", "cell": under.cell })
+		under = null
+
 	if under != null and under.kind == SimTypes.Kind.SNAKE and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
 		# A falling boulder kills the snake and keeps falling (Plan A 5.1).
 		state.remove_object(under)

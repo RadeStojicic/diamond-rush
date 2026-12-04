@@ -28,8 +28,61 @@ const SNAKE := Color(0.86, 0.20, 0.20)
 const ICE := Color(0.66, 0.86, 1.00, 0.92)
 const BIG_DIAMOND := Color(0.96, 0.42, 0.90)
 const BIG_DIAMOND_DARK := Color(0.55, 0.15, 0.55)
+const CHEST_WOOD := Color(0.42, 0.25, 0.12)
+const CHEST_WOOD_DARK := Color(0.24, 0.13, 0.06)
+const CHEST_INSIDE := Color(0.10, 0.06, 0.03)
+const CHEST_GOLD := Color(0.98, 0.78, 0.22)
+const CHEST_GOLD_DARK := Color(0.62, 0.42, 0.08)
+const CHEST_BLUE := Color(0.32, 0.62, 1.00)
+const CHEST_BLUE_DARK := Color(0.12, 0.26, 0.62)
 
 static var _object_cache: Dictionary[int, Texture2D] = {}
+static var _chest_cache: Dictionary[String, Texture2D] = {}
+
+
+## A chest, closed or open (one cell). Gold chests hold diamonds, blue ones the main diamond.
+static func chest_texture(kind: SimTypes.Kind, open: bool) -> Texture2D:
+	var key := "%d_%s" % [kind, open]
+	if _chest_cache.has(key):
+		return _chest_cache[key]
+	var t := Consts.TILE
+	var gold := kind == SimTypes.Kind.CHEST_GOLD
+	var band := CHEST_GOLD if gold else CHEST_BLUE
+	var band_dark := CHEST_GOLD_DARK if gold else CHEST_BLUE_DARK
+	var img := _blank(t)
+	# body
+	img.fill_rect(Rect2i(5, 21, 38, 24), CHEST_WOOD_DARK)
+	img.fill_rect(Rect2i(7, 23, 34, 20), CHEST_WOOD)
+	for y: int in [29, 36]:
+		img.fill_rect(Rect2i(7, y, 34, 1), CHEST_WOOD_DARK)  # planks
+	img.fill_rect(Rect2i(5, 21, 5, 24), band_dark)
+	img.fill_rect(Rect2i(38, 21, 5, 24), band_dark)
+	img.fill_rect(Rect2i(6, 22, 3, 22), band)
+	img.fill_rect(Rect2i(39, 22, 3, 22), band)
+	if open:
+		# lid thrown back, the inside glows with what it holds
+		img.fill_rect(Rect2i(5, 4, 38, 10), CHEST_WOOD_DARK)
+		img.fill_rect(Rect2i(7, 6, 34, 6), CHEST_WOOD)
+		img.fill_rect(Rect2i(5, 12, 38, 2), band)
+		img.fill_rect(Rect2i(7, 15, 34, 8), CHEST_INSIDE)
+		if gold:
+			for x: int in [15, 24, 33]:
+				_rhombus(img, Vector2(x, 19), 4.0, DIAMOND)
+		else:
+			_rhombus(img, Vector2(24, 18), 6.0, BIG_DIAMOND)
+	else:
+		img.fill_rect(Rect2i(5, 9, 38, 13), CHEST_WOOD_DARK)
+		img.fill_rect(Rect2i(7, 11, 34, 9), CHEST_WOOD)
+		img.fill_rect(Rect2i(5, 9, 5, 13), band_dark)
+		img.fill_rect(Rect2i(38, 9, 5, 13), band_dark)
+		img.fill_rect(Rect2i(5, 19, 38, 3), band)
+		# lock
+		img.fill_rect(Rect2i(20, 17, 8, 9), band_dark)
+		img.fill_rect(Rect2i(21, 18, 6, 7), band)
+		img.fill_rect(Rect2i(23, 20, 2, 3), CHEST_INSIDE)
+	var texture := ImageTexture.create_from_image(img)
+	_chest_cache[key] = texture
+	return texture
 
 
 static func terrain_atlas() -> Texture2D:
@@ -77,9 +130,11 @@ static func object_texture(kind: SimTypes.Kind) -> Texture2D:
 			img.fill_rect(Rect2i(3, 3, s - 6, s - 6), ICE)
 			img.fill_rect(Rect2i(t - 10, t - 22, 20, 44), Color(0.35, 0.45, 0.55, 0.8))
 		SimTypes.Kind.BIG_DIAMOND:
-			img = _blank(t)
-			_rhombus(img, Vector2(t, t) * 0.5, 23.0, BIG_DIAMOND_DARK)
-			_rhombus(img, Vector2(t, t) * 0.5, 19.0, BIG_DIAMOND)
+			# Drawn 2×2 cells large around its one cell (LevelRenderer.BIG_DIAMOND_OFFSET).
+			img = _blank(t * 2)
+			_rhombus(img, Vector2(t, t), 46.0, BIG_DIAMOND_DARK)
+			_rhombus(img, Vector2(t, t), 39.0, BIG_DIAMOND)
+			_rhombus(img, Vector2(t * 0.8, t * 0.7), 9.0, Color(1, 1, 1, 0.7))
 		_:
 			img = _blank(t)
 			img.fill(Color.MAGENTA)

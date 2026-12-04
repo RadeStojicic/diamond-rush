@@ -17,6 +17,11 @@ extends RefCounted
 ##   { type: "hero_died",   cause: String }        ("crushed" | "snake")
 ##   { type: "snake_killed", cell: Vector2i }
 ##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
+##   { type: "ice_broken",  cell: Vector2i }       (top-left cell of the 2×2 ice block)
+##   { type: "final_diamond_touched" }             (the hero reached the big diamond)
+##   { type: "chest_opened", cell: Vector2i, kind: SimTypes.Kind, diamonds: int }
+##                                                 (followed by one diamond_collected per diamond)
+##   { type: "secret_found", cell: Vector2i, cells: Array[Vector2i] }  (the passage is open now)
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 ## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 

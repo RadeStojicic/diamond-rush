@@ -16,6 +16,9 @@ var floors: PackedByteArray = PackedByteArray()
 var grid: PackedInt32Array = PackedInt32Array()
 ## Wall message id per cell, "" = none (rotates with its chamber).
 var messages: PackedStringArray = PackedStringArray()
+## 1 = the cell lies in a secret room that is not found yet: drawn as rock, objects in it hidden.
+## Only the renderer cares; it lives here so undo and chamber rotation carry it.
+var hidden: PackedByteArray = PackedByteArray()
 
 var objects: Dictionary[int, SimObject] = {}
 var hero: SimHero = SimHero.new()
@@ -59,6 +62,9 @@ func setup(p_width: int, p_height: int) -> void:
 	grid.fill(-1)
 	messages = PackedStringArray()
 	messages.resize(count)
+	hidden = PackedByteArray()
+	hidden.resize(count)
+	hidden.fill(0)
 	objects.clear()
 	next_id = 0
 
@@ -82,6 +88,10 @@ func get_terrain(cell: Vector2i) -> SimTypes.Terrain:
 
 func set_terrain(cell: Vector2i, value: SimTypes.Terrain) -> void:
 	terrain[index(cell)] = value
+
+
+func is_hidden(cell: Vector2i) -> bool:
+	return in_bounds(cell) and hidden[index(cell)] != 0
 
 
 func get_floor(cell: Vector2i) -> SimTypes.Floor:
@@ -153,6 +163,7 @@ func duplicate_deep() -> SimState:
 	copy.floors = floors.duplicate()
 	copy.grid = grid.duplicate()
 	copy.messages = messages.duplicate()
+	copy.hidden = hidden.duplicate()
 	for id: int in objects:
 		copy.objects[id] = objects[id].duplicate_object()
 	copy.hero = hero.duplicate_hero()

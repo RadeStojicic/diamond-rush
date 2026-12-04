@@ -11,6 +11,8 @@ extends Node2D
 @export var autoload_room := ""
 ## Show the debug info text (debug builds only). F1 toggles the cell-coordinate grid.
 @export var show_debug_hud := false
+## On load, fly the camera from the exit gate down to the hero (levels with a temple facade).
+@export var play_intro := true
 
 const FLY_SPEED := 900.0  # px/s
 ## After a long frame (loading, debugger break) at most this many ticks are caught up, the rest dropped.
@@ -24,6 +26,10 @@ const LAND_SHAKE_TIME := 0.15
 const ROT_SHAKE_PX := 2.0
 ## Debug level with a rotation chamber (F7).
 const SANDBOX_ROOM := "sandbox"
+
+## Intro fly-over: look at the gate, then glide to the hero. Any key skips it.
+const INTRO_HOLD := 0.6
+const INTRO_TIME := 2.5
 
 enum RotPhase { NONE, WARNING, TURNING }
 
@@ -44,6 +50,8 @@ var _pending_room := ""
 var _tick_acc := 0.0
 var _input := InputReader.new()
 var _death_timer := 0.0
+var _intro_time := -1.0  # < 0: no intro playing
+var _intro_from := Vector2.ZERO
 var _rot_phase := RotPhase.NONE
 var _rot_time := 0.0
 ## Wall message Developer B is showing (message_nearby sent, message_left not yet), "" = none.
@@ -68,12 +76,16 @@ func _process(delta: float) -> void:
 		return
 	if _fly_mode:
 		var v := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
-		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size())
+		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size(), _world.level_top())
 	_advance(delta)
 	_world.animation_locked = _anim_locked
 	_world.draw(state, _tick_acc / Consts.TICK)
-	_camera.follow_exact = _fly_mode
-	_camera.target = _fly_point if _fly_mode else _world.hero_position()
+	if is_intro_playing():
+		_camera.follow_exact = true
+		_camera.target = _advance_intro(delta)
+	else:
+		_camera.follow_exact = _fly_mode
+		_camera.target = _fly_point if _fly_mode else _world.hero_position()
 	if _grid_visible:
 		_world.set_debug_view(_camera.visible_rect())
 	if _debug_hud.visible:
@@ -81,9 +93,12 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_intro_playing() and event.is_pressed() and not event.is_echo() \
+			and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
+		skip_intro()  # the key still reaches the game below (a move key walks right away)
 	if _input.handle_event(event):
 		return  # not marked handled: UI that listens for the same keys still gets them
-	if _input_enabled and not _fly_mode and not is_rotating():
+	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing():
 		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
 			undo()
 			get_viewport().set_input_as_handled()
@@ -132,7 +147,11 @@ func load_room(p_room_id: String) -> void:
 	_reset_timing()
 	_world.rebuild(state)
 	_camera.level_size = _world.level_size()
+	_camera.level_top = _world.level_top()
 	_snap_camera()
+	if play_intro and _world.gate_center() != null:
+		_intro_time = 0.0
+		_intro_from = _world.gate_center()
 	EventBus.room_loaded.emit(room_id)
 	_sync_message()
 
@@ -220,6 +239,18 @@ func undo() -> void:
 	EventBus.undo_performed.emit(state.hero.cell)
 
 
+## The camera is still flying from the exit gate to the hero (the hero takes no input).
+func is_intro_playing() -> bool:
+	return _intro_time >= 0.0
+
+
+func skip_intro() -> void:
+	if not is_intro_playing():
+		return
+	_intro_time = -1.0
+	_snap_camera()
+
+
 ## A chamber rotation is requested, glowing or turning (undo and restart wait for it).
 func is_rotating() -> bool:
 	return _rot_phase != RotPhase.NONE or (state != null and state.rot_chamber >= 0)
@@ -298,10 +329,21 @@ func _advance_rotation(delta: float) -> void:
 	_sync_message()
 
 
+## Camera point of the intro at this moment: the gate, then a smooth glide to the hero.
+func _advance_intro(delta: float) -> Vector2:
+	_intro_time += delta
+	var k := clampf((_intro_time - INTRO_HOLD) / INTRO_TIME, 0.0, 1.0)
+	var eased := 0.5 - 0.5 * cos(k * PI)  # sine in-out
+	var point := _intro_from.lerp(_world.hero_position(), eased)
+	if k >= 1.0:
+		_intro_time = -1.0
+	return point
+
+
 func _read_input() -> SimInput:
 	_input.drop_released(Input.is_action_pressed)
 	var input := _input.read()
-	if not _input_enabled or _fly_mode:
+	if not _input_enabled or _fly_mode or is_intro_playing():
 		return SimInput.new()
 	return input
 
@@ -398,10 +440,26 @@ func _emit(events: Array[Dictionary]) -> void:
 				if e["kind"] == SimTypes.Kind.BOULDER and _camera.visible_rect().has_point((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE):
 					_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 			"snake_killed":
+				_world.show_squashed_snake(e["cell"])
 				EventBus.snake_killed.emit(e["cell"])
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
 				EventBus.hero_died.emit(e["cause"])
+			"ice_broken":
+				_camera.shake(LAND_SHAKE_PX * 2.0, LAND_SHAKE_TIME * 2.0)
+				EventBus.ice_broken.emit(e["cell"])
+			"chest_opened":
+				# No EventBus signal yet (proposed to Developer B for the next sync); the diamonds
+				# inside still reach the HUD through the diamond_collected events that follow.
+				_world.show_chest_burst(e["cell"], e["diamonds"], e["kind"] == SimTypes.Kind.CHEST_BLUE)
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"secret_found":
+				# No EventBus signal yet (proposed to Developer B for the next sync).
+				_world.show_secret_reveal(e["cells"])
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"final_diamond_touched":
+				set_input_enabled(false)  # Plan A 5.3: the ending takes over (Developer B)
+				EventBus.final_diamond_touched.emit()
 			"rotation_ready":
 				_rot_phase = RotPhase.WARNING
 				_rot_time = Consts.ROT_WARN_TIME

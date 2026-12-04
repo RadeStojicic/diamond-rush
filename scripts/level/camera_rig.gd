@@ -15,6 +15,8 @@ var target := Vector2.ZERO
 var follow_exact := false
 ## Level size in pixels.
 var level_size := Vector2.ZERO
+## Pixels above row 0 that may be shown too (the temple facade), 0 = none.
+var level_top := 0.0
 
 var _center := Vector2.ZERO
 var _shake_strength := 0.0
@@ -34,14 +36,14 @@ func _process(delta: float) -> void:
 		_center = target
 	else:
 		_center = follow(_center, target, view, dead_zone)
-	_center = clamp_center(_center, view, level_size)
+	_center = clamp_center(_center, view, level_size, level_top)
 	position = _center.round()
 	_update_shake(delta)
 
 
 ## Jumps to the target without following (after load, restart, undo).
 func snap_to_target() -> void:
-	_center = clamp_center(target, view_size(), level_size)
+	_center = clamp_center(target, view_size(), level_size, level_top)
 	position = _center.round()
 
 
@@ -80,14 +82,15 @@ static func follow(center: Vector2, p_target: Vector2, view: Vector2, p_dead_zon
 		clampf(center.y, p_target.y - half.y, p_target.y + half.y))
 
 
-## Keeps the view inside the level; on an axis where the level is smaller than the view, centres it.
-static func clamp_center(center: Vector2, view: Vector2, p_level_size: Vector2) -> Vector2:
+## Keeps the view inside the level (plus `top` pixels above row 0); on an axis where the level is
+## smaller than the view, centres it.
+static func clamp_center(center: Vector2, view: Vector2, p_level_size: Vector2, top: float = 0.0) -> Vector2:
 	return Vector2(
-		_clamp_axis(center.x, view.x, p_level_size.x),
-		_clamp_axis(center.y, view.y, p_level_size.y))
+		_clamp_axis(center.x, view.x, 0.0, p_level_size.x),
+		_clamp_axis(center.y, view.y, -top, p_level_size.y))
 
 
-static func _clamp_axis(c: float, view: float, level: float) -> float:
-	if level <= view:
-		return level * 0.5
-	return clampf(c, view * 0.5, level - view * 0.5)
+static func _clamp_axis(c: float, view: float, start: float, end: float) -> float:
+	if end - start <= view:
+		return (start + end) * 0.5
+	return clampf(c, start + view * 0.5, end - view * 0.5)
