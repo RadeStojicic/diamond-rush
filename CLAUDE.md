@@ -1,4 +1,6 @@
 Read docs/00_PROCES_I_UGOVORI.md, then your own plan (A or B). Only change files in your own zone.
+Developer A (core, branch feat/core): docs/01_CORE_PROPOSAL.md is the working plan and roadmap; it overrides
+docs/PLAN_A_JEZGRO_IGRE.md where they differ. Work one milestone at a time and mark it done in that file.
 Contracts (EventBus, LevelAPI, Skins API, level format) do not change without agreement of both developers.
 
 Agreed changes to the original plans (decided 2026-12-04, see README "Design decisions"):
