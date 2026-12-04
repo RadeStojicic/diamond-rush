@@ -119,6 +119,7 @@ func test_controller_ends_the_game_on_the_big_diamond() -> void:
 	renderer.draw(level.state, 0.0)
 	var big := level.state.object_at(Vector2i(3, 1))
 	var sprite := level.get_node("World/Objects/Obj%d" % big.id) as Sprite2D
-	assert_eq(sprite.position, Vector2(3, 1) * Consts.TILE + LevelRenderer.BIG_DIAMOND_OFFSET, "drawn 2x2, resting on its cell")
+	assert_eq(sprite.texture.get_size() * sprite.scale, Vector2(2, 2) * Consts.TILE, "drawn 2x2 cells large")
+	assert_eq(sprite.position, Vector2(3, 1) * Consts.TILE + LevelRenderer.BIG_DIAMOND_OFFSET + Vector2.ONE * Consts.TILE, "centred over its cell, resting on it")
 	level.get_parent().remove_child(level)
 	level.free()

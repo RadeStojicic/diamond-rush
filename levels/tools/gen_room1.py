@@ -58,8 +58,8 @@ put(38, 18, '*')
 rect(3, 3, 11, 6, '-')               # x3..13, y3..8
 put(5, 8, '*'); put(8, 8, '*'); put(11, 8, '*')
 put(5, 1, 'O'); put(8, 1, 'O'); put(11, 1, 'O')   # hanging over the vault on the vine roof
-rect(48, 2, 6, 4, '-')               # exit room x48..53, y2..5
-put(52, 5, 'X')
+rect(48, 1, 6, 5, '-')               # exit room x48..53, y1..5
+put(50, 0, 'X'); put(51, 0, 'X')     # two-cell exit in the top wall, under the temple gate
 rect(20, 4, 14, 1, '-')              # long tunnel already dug, top-middle
 put(30, 6, 'O')                      # right above the way up from the middle layer: dig around it
 put(26, 2, 'O'); put(33, 2, 'O')     # hanging over the tunnel roof

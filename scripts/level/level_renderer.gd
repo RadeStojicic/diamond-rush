@@ -1,8 +1,13 @@
 class_name LevelRenderer
 extends Node2D
-## Draws a SimState every frame. Static terrain and floors go to TileMapLayers (only changed
+## Draws a SimState every frame. Ground, terrain and floors go to TileMapLayers (only changed
 ## cells are rewritten); every object gets one Sprite2D keyed by object id; the hero is an
-## AnimatedSprite2D with the frames from the Skins API. Events are never needed to draw.
+## AnimatedSprite2D with the frames from the Skins API. Events are never needed to draw
+## (except one-off effects such as the squashed snake).
+##
+## Pictures come from ThemeArt (assets/tiles/<theme>/, assets/objects/): 96 px art drawn at half
+## scale, so a cell stays Consts.TILE level pixels. A theme with a temple gets a facade above row 0
+## with the exit gate centred over the exit cells in row 0.
 
 const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
@@ -12,8 +17,16 @@ const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
 ## The big diamond is one cell in the sim but drawn 2x2 cells large, centred, resting on its cell.
 const BIG_DIAMOND_OFFSET := Vector2(-0.5, -1.0) * Consts.TILE
+## A boulder of radius TILE/2 turns this many radians per level pixel it moves sideways.
+const ROLL_RADIANS_PER_PX := 2.0 / Consts.TILE
+const SQUASHED_TIME := 1.5
+const GATE_FLASH := Color(2, 2, 2)
+const GATE_FLASH_TIME := 0.4
 
 @onready var _background: ColorRect = $Background
+@onready var _facade: Node2D = $Facade
+@onready var _ground: TileMapLayer = $Ground
+@onready var _effects: Node2D = $Effects
 @onready var _floors: TileMapLayer = $Floors
 @onready var _terrain: TileMapLayer = $Terrain
 @onready var _objects: Node2D = $Objects
@@ -24,6 +37,11 @@ var _sprites: Dictionary[int, Sprite2D] = {}
 var _drawn_terrain := PackedByteArray()
 var _drawn_floors := PackedByteArray()
 var _drawn_exit_open := false
+var _art: ThemeArt = null
+var _gate: Sprite2D = null
+var _gate_open_drawn := false
+## Level pixels above row 0 the camera may show (the temple facade), 0 = none.
+var _top_margin := 0.0
 var _level_size := Vector2.ZERO
 var _hero_position := Vector2.ZERO
 ## While a chamber turns: its tiles and object sprites are moved onto this pivot (chamber centre).
@@ -36,7 +54,7 @@ var animation_locked := false
 
 
 func _ready() -> void:
-	_terrain.tile_set = _make_tile_set(PlaceholderArt.terrain_atlas(), PlaceholderArt.TERRAIN_TILE_COUNT)
+	_set_art(ThemeArt.for_theme(SimTypes.DEFAULT_THEME))
 	_floors.tile_set = _make_tile_set(PlaceholderArt.floor_atlas(), PlaceholderArt.FLOOR_TILE_COUNT)
 	_apply_skin()
 	EventBus.skin_changed.connect(_on_skin_changed)
@@ -49,12 +67,17 @@ func rebuild(state: SimState) -> void:
 		_objects.remove_child(sprite)
 		sprite.queue_free()
 	_sprites.clear()
+	for fx in _effects.get_children():
+		fx.queue_free()
+	_set_art(ThemeArt.for_theme(state.theme))
 	_terrain.clear()
 	_floors.clear()
 	_drawn_terrain = PackedByteArray()
 	_drawn_floors = PackedByteArray()
 	_level_size = Vector2(state.width, state.height) * Consts.TILE
 	_background.size = _level_size
+	_fill_ground(Rect2i(0, 0, state.width, state.height))
+	_build_facade(state)
 	_debug_grid.level_cells = Vector2i(state.width, state.height)
 	_hero.play(&"idle")
 	draw(state, 0.0)
@@ -65,12 +88,57 @@ func draw(state: SimState, alpha: float) -> void:
 	if _rot_pivot == null:  # while a chamber turns its tiles live on the pivot
 		_sync_terrain(state)
 		_sync_floors(state)
+	_sync_gate(state)
 	_sync_objects(state, alpha)
 	_sync_hero(state, alpha)
 
 
 func level_size() -> Vector2:
 	return _level_size
+
+
+## Level pixels above row 0 that belong to the level picture (temple facade), 0 = none.
+func level_top() -> float:
+	return _top_margin
+
+
+## Centre of the exit gate in Level-local pixels (camera intro), or null without a facade.
+func gate_center() -> Variant:
+	if _gate == null:
+		return null
+	return _facade.position + (_gate.position + _gate.get_rect().size * 0.5) * _facade.scale
+
+
+## Which picture a terrain cell shows: "wall", "wall_note", "wall_top", "bush" or "" (tests, debug).
+func terrain_tile_name(cell: Vector2i) -> String:
+	var source := _terrain.get_cell_source_id(cell)
+	if source == -1:
+		return ""
+	if source == ThemeArt.SRC_TALL:
+		return "wall_top"
+	var col := _terrain.get_cell_atlas_coords(cell).x
+	if col >= ThemeArt.COL_BUSH:
+		return "bush"
+	return "wall_note" if col >= ThemeArt.COL_NOTE else "wall"
+
+
+func theme_art() -> ThemeArt:
+	return _art
+
+
+## One-off: a squashed snake where a falling boulder killed one; fades out (snake_killed).
+func show_squashed_snake(cell: Vector2i) -> void:
+	if _art == null or _art.snake_squashed == null:
+		return
+	var sprite := Sprite2D.new()
+	sprite.texture = _art.snake_squashed
+	sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	_effects.add_child(sprite)
+	var tween := sprite.create_tween()
+	tween.tween_interval(SQUASHED_TIME * 0.6)
+	tween.tween_property(sprite, "modulate:a", 0.0, SQUASHED_TIME * 0.4)
+	tween.tween_callback(sprite.queue_free)
 
 
 ## Centre of the drawn hero in Level-local pixels (the camera target).
@@ -120,9 +188,11 @@ func begin_rotation(state: SimState, rect: Rect2i) -> void:
 	backing.position = Vector2(rect.position) * Consts.TILE + offset
 	backing.size = Vector2(rect.size) * Consts.TILE
 	_rot_pivot.add_child(backing)
-	for source: TileMapLayer in [_floors, _terrain]:
+	for source: TileMapLayer in [_ground, _floors, _terrain]:
 		var copy := TileMapLayer.new()
 		copy.tile_set = source.tile_set
+		copy.scale = source.scale
+		copy.y_sort_enabled = source.y_sort_enabled
 		copy.position = offset
 		for y in range(rect.position.y, rect.end.y):
 			for x in range(rect.position.x, rect.end.x):
@@ -161,6 +231,7 @@ func end_rotation() -> void:
 			sprite.reparent(_objects, false)
 			sprite.rotation = 0.0
 	_rot_ids.clear()
+	_fill_ground(_rot_rect)
 	remove_child(_rot_pivot)
 	_rot_pivot.queue_free()
 	_rot_pivot = null
@@ -180,14 +251,30 @@ func _sync_terrain(state: SimState) -> void:
 	for i in state.terrain.size():
 		if full or _drawn_terrain[i] != state.terrain[i]:
 			var cell := state.cell_at(i)
-			match state.terrain[i]:
-				SimTypes.Terrain.WALL:
-					_terrain.set_cell(cell, SOURCE_ID, Vector2i(PlaceholderArt.TerrainTile.WALL, 0))
-				SimTypes.Terrain.DIRT:
-					_terrain.set_cell(cell, SOURCE_ID, Vector2i(PlaceholderArt.TerrainTile.DIRT, 0))
-				_:
-					_terrain.erase_cell(cell)
+			_draw_terrain_cell(state, cell)
+			# a wall shows its grassy top only while the cell above is not a wall
+			if not full and state.in_bounds(cell + SimTypes.DOWN):
+				_draw_terrain_cell(state, cell + SimTypes.DOWN)
 	_drawn_terrain = state.terrain.duplicate()
+
+
+func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
+	match state.get_terrain(cell):
+		SimTypes.Terrain.WALL:
+			var above := cell + SimTypes.UP
+			if not state.messages[state.index(cell)].is_empty():
+				var note := ThemeArt.COL_NOTE + ThemeArt.variant(cell.x, cell.y, ThemeArt.NOTE_VARIANTS)
+				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(note, 0))
+			elif not state.in_bounds(above) or state.get_terrain(above) != SimTypes.Terrain.WALL:
+				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
+			else:
+				var wall := ThemeArt.COL_WALL + ThemeArt.variant(cell.x, cell.y, ThemeArt.WALL_VARIANTS)
+				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(wall, 0))
+		SimTypes.Terrain.DIRT:
+			var bush := ThemeArt.COL_BUSH + ThemeArt.variant(cell.x, cell.y, ThemeArt.BUSH_VARIANTS)
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(bush, 0))
+		_:
+			_terrain.erase_cell(cell)
 
 
 func _sync_floors(state: SimState) -> void:
@@ -203,8 +290,11 @@ func _sync_floors(state: SimState) -> void:
 				SimTypes.Floor.ROT_CCW:
 					_floors.set_cell(cell, SOURCE_ID, Vector2i(PlaceholderArt.FloorTile.ROT_CCW, 0))
 				SimTypes.Floor.EXIT:
-					var tile := PlaceholderArt.FloorTile.EXIT_OPEN if state.exit_open else PlaceholderArt.FloorTile.EXIT_CLOSED
-					_floors.set_cell(cell, SOURCE_ID, Vector2i(tile, 0))
+					if _gate != null and cell.y == 0:
+						_floors.erase_cell(cell)  # the temple gate above shows this exit
+					else:
+						var tile := PlaceholderArt.FloorTile.EXIT_OPEN if state.exit_open else PlaceholderArt.FloorTile.EXIT_CLOSED
+						_floors.set_cell(cell, SOURCE_ID, Vector2i(tile, 0))
 				_:
 					_floors.erase_cell(cell)
 	_drawn_floors = state.floors.duplicate()
@@ -222,23 +312,63 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 		if _rot_ids.has(obj.id):
 			continue  # turning with the chamber pivot
 		var sprite: Sprite2D = _sprites.get(obj.id)
+		if sprite != null and sprite.get_meta(&"kind") != obj.kind:
+			_objects.remove_child(sprite)  # same id, different object (a state swapped in by hand)
+			sprite.queue_free()
+			sprite = null
 		if sprite == null:
-			sprite = Sprite2D.new()
-			sprite.centered = false
-			sprite.texture = PlaceholderArt.object_texture(obj.kind)
-			sprite.name = "Obj%d" % obj.id
+			sprite = _make_object_sprite(obj)
 			_objects.add_child(sprite)
 			_sprites[obj.id] = sprite
+		var t := Time.get_ticks_msec() / 1000.0
+		var seed_offset := fposmod(obj.id * 0.618, 1.0)
+		var top_left: Vector2
 		if obj.kind == SimTypes.Kind.SNAKE:
-			sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
-			sprite.flip_h = obj.dir.x < 0  # placeholder art faces right
-			continue
-		sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha)
-		if obj.kind == SimTypes.Kind.BIG_DIAMOND:
-			sprite.position += BIG_DIAMOND_OFFSET
+			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
+			sprite.texture = _art.snake_frame(t, seed_offset)
+			sprite.flip_h = obj.dir.x < 0  # the art faces right
+		else:
+			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha)
+		match obj.kind:
+			SimTypes.Kind.BIG_DIAMOND:
+				top_left += BIG_DIAMOND_OFFSET
+			SimTypes.Kind.DIAMOND:
+				sprite.texture = _art.diamond_frame(t, seed_offset)
+			SimTypes.Kind.BOULDER:
+				# Rolls with its sideways movement (pushed, or rolling off a round object).
+				sprite.rotation = top_left.x * ROLL_RADIANS_PER_PX
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
-			sprite.position.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
+			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
+		sprite.position = top_left + sprite_half_size(sprite)
+
+
+## Object sprites are centred (boulders roll around their middle): position = the top-left
+## corner of the drawn picture + this.
+static func sprite_half_size(sprite: Sprite2D) -> Vector2:
+	return sprite.texture.get_size() * sprite.scale * 0.5
+
+
+func _make_object_sprite(obj: SimObject) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.name = "Obj%d" % obj.id
+	sprite.set_meta(&"kind", obj.kind)
+	var scale := 1.0
+	match obj.kind:
+		SimTypes.Kind.BOULDER:
+			sprite.texture = _art.boulders[obj.id % _art.boulders.size()]
+			scale = _art.boulder_scale
+		SimTypes.Kind.DIAMOND:
+			sprite.texture = _art.diamond_frames[0]
+			scale = _art.diamond_scale
+		SimTypes.Kind.SNAKE:
+			sprite.texture = _art.snake_frames[0]
+			scale = _art.snake_scale
+		_:
+			sprite.texture = PlaceholderArt.object_texture(obj.kind)
+	sprite.scale = Vector2.ONE * scale
+	sprite.centered = true
+	return sprite
 
 
 func _sync_hero(state: SimState, alpha: float) -> void:
@@ -310,6 +440,72 @@ func _apply_skin() -> void:
 
 func _on_skin_changed(_skin_id: String) -> void:
 	_apply_skin()
+
+
+## Tile sets of a theme; tile layers draw the 96 px art at half scale.
+func _set_art(art: ThemeArt) -> void:
+	if _art == art:
+		return
+	_art = art
+	_ground.tile_set = art.ground_set
+	_terrain.tile_set = art.terrain_set
+	_ground.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	_terrain.scale = Vector2.ONE * ThemeArt.ART_SCALE
+
+
+## Floor picture under every cell of `rect` (walls and bushes are drawn on top of it).
+func _fill_ground(rect: Rect2i) -> void:
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			_ground.set_cell(Vector2i(x, y), ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.variant(x, y, ThemeArt.FLOOR_VARIANTS), 0))
+
+
+## Temple wall across the level width and the gate centred over the exit cells in row 0.
+func _build_facade(state: SimState) -> void:
+	for child in _facade.get_children():
+		_facade.remove_child(child)
+		child.queue_free()
+	_gate = null
+	_top_margin = 0.0
+	var exits: Array[int] = []
+	for x in state.width:
+		if state.get_floor(Vector2i(x, 0)) == SimTypes.Floor.EXIT:
+			exits.append(x)
+	if not _art.has_facade() or exits.is_empty():
+		return
+	var height := _art.temple_wall.get_height()
+	_facade.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	_facade.position = Vector2(0, -height * ThemeArt.ART_SCALE)
+	_top_margin = height * ThemeArt.ART_SCALE
+	var wall := Sprite2D.new()
+	wall.name = "TempleWall"
+	wall.texture = _art.temple_wall
+	wall.centered = false
+	wall.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	wall.region_enabled = true
+	wall.region_rect = Rect2(0, 0, state.width * ThemeArt.SOURCE, height)
+	_facade.add_child(wall)
+	_gate = Sprite2D.new()
+	_gate.name = "Gate"
+	_gate.texture = _art.gate_open if state.exit_open else _art.gate_closed
+	_gate.centered = false
+	var exit_centre := (exits[0] + exits[-1] + 1) * 0.5 * ThemeArt.SOURCE
+	_gate.position = Vector2(exit_centre - _gate.texture.get_width() * 0.5, height - _gate.texture.get_height())
+	_facade.add_child(_gate)
+	_gate_open_drawn = state.exit_open
+
+
+## Gate picture follows the exit; it flashes when the exit opens during play (not after undo).
+func _sync_gate(state: SimState) -> void:
+	if _gate == null or _gate_open_drawn == state.exit_open:
+		return
+	_gate_open_drawn = state.exit_open
+	_gate.texture = _art.gate_open if state.exit_open else _art.gate_closed
+	if state.exit_open:
+		_gate.modulate = GATE_FLASH
+		_gate.create_tween().tween_property(_gate, "modulate", Color.WHITE, GATE_FLASH_TIME)
+	else:
+		_gate.modulate = Color.WHITE
 
 
 static func _make_tile_set(texture: Texture2D, count: int) -> TileSet:

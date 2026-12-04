@@ -81,7 +81,7 @@ func test_room1_can_be_completed() -> void:
 	# exit
 	assert_eq(_s.diamonds_collected, total, "all diamonds before the exit")
 	assert_true(_s.exit_open, "exit open")
-	_go(Vector2i(52, 5), [CHAMBER])
+	_go(Vector2i(50, 0), [CHAMBER])  # the exit under the temple gate
 	_idle(Consts.STEP_TICKS + 1)
 
 	assert_eq(_error, "", "playthrough failed:\n        " + "\n        ".join(_log))

@@ -73,17 +73,24 @@ func test_renderer_draws_terrain_floors_and_objects() -> void:
 	var s := level.state
 	var renderer: LevelRenderer = level.get_node("World")
 	var terrain := renderer.terrain_layer()
-	assert_eq(terrain.get_cell_atlas_coords(Vector2i(0, 0)), Vector2i(PlaceholderArt.TerrainTile.WALL, 0), "wall tile")
+	assert_eq(renderer.terrain_tile_name(Vector2i(0, 1)), "wall", "wall with a wall above")
+	assert_eq(renderer.terrain_tile_name(Vector2i(1, 0)), "wall_top", "top row: grassy wall top")
+	assert_eq(renderer.terrain_tile_name(Vector2i(6, 32)), "wall_note", "message wall r1_msg_cut")
+	assert_eq(renderer.terrain_tile_name(Vector2i(1, 1)), "bush", "vines are bushes")
 	for i in s.terrain.size():
 		var cell := s.cell_at(i)
 		var drawn := terrain.get_cell_source_id(cell) != -1
 		if drawn != (s.terrain[i] != SimTypes.Terrain.NONE):
 			assert_true(false, "terrain cell %s drawn=%s" % [cell, drawn])
 			break
+	var gate := level.get_node_or_null("World/Facade/Gate") as Sprite2D
+	assert_true(gate != null, "room1 exit is in row 0: temple gate drawn above it")
+	assert_true(renderer.level_top() > 0.0, "camera may show the facade")
 	for i in s.floors.size():
 		if s.floors[i] == SimTypes.Floor.EXIT:
-			assert_eq(renderer.floor_layer().get_cell_atlas_coords(s.cell_at(i)),
-				Vector2i(PlaceholderArt.FloorTile.EXIT_CLOSED, 0), "closed exit tile")
+			assert_eq(renderer.floor_layer().get_cell_source_id(s.cell_at(i)), -1, "no exit tile under the gate")
+	if gate != null:
+		assert_eq(gate.texture, renderer.theme_art().gate_closed, "gate closed")
 
 	# Cutting a vine and opening the exit are picked up on the next draw.
 	var vine := s.cell_at(s.terrain.find(SimTypes.Terrain.DIRT))
@@ -91,13 +98,13 @@ func test_renderer_draws_terrain_floors_and_objects() -> void:
 	s.exit_open = true
 	renderer.draw(s, 0.0)
 	assert_eq(terrain.get_cell_source_id(vine), -1, "cut vine erased")
-	var exit_cell := s.cell_at(s.floors.find(SimTypes.Floor.EXIT))
-	assert_eq(renderer.floor_layer().get_cell_atlas_coords(exit_cell), Vector2i(PlaceholderArt.FloorTile.EXIT_OPEN, 0), "open exit tile")
+	if gate != null:
+		assert_eq(gate.texture, renderer.theme_art().gate_open, "gate open")
 
 	# Object sprites follow the state; removed objects lose their sprite.
 	var boulder := s.objects.values()[0] as SimObject
 	var sprite := level.get_node("World/Objects/Obj%d" % boulder.id) as Sprite2D
-	assert_eq(sprite.position, Vector2(boulder.cell) * Consts.TILE, "sprite at its cell")
+	assert_eq(sprite.position, (Vector2(boulder.cell) + Vector2(0.5, 0.5)) * Consts.TILE, "sprite centred on its cell")
 	s.remove_object(boulder)
 	renderer.draw(s, 0.0)
 	assert_eq(renderer.object_sprite_count(), s.objects.size(), "sprite removed")
