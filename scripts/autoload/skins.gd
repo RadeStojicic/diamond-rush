@@ -9,9 +9,33 @@ const PALETTE_SHADER: Shader = preload("res://shaders/palette_swap.gdshader")
 
 ## Hero pictures (see assets/hero/default/README.md): <anim>_0.png, <anim>_1.png, ... or one strip
 ## <anim>.png with square frames side by side. Every frame is fitted to one tile (Consts.TILE high).
-const FRAME_FPS := 8.0
+const FRAME_FPS := 10.0   # the designers' walk GIFs use 100 ms per frame
+## Per-animation speed where the GIF timing differs (idle breathing GIFs: 180 ms per frame).
+const ANIM_FPS: Dictionary = { &"idle": 5.5, &"idle_front": 5.5, &"idle_back": 5.5, &"idle_side": 5.5 }
 const FRAME_EXTENSIONS: Array[String] = ["png", "webp"]
 const FRAME_PREFIXES: Array[String] = ["", "hero_"]   # walk_1.png or hero_walk_1.png
+## File names accepted for each animation, first match wins (designers use up/down/idle_front).
+const FILE_NAMES: Dictionary = {
+	&"idle": ["idle", "idle_side", "idle_front"],
+	&"walk": ["walk", "side"],
+	&"climb": ["climb", "up", "down"],
+	&"push": ["push"],
+	&"hold": ["hold"],
+	&"win": ["win"],
+	# extras beyond contract 7.3 (only added when pictures exist; A may play them if has_animation)
+	&"climb_up": ["climb_up", "up"],
+	&"climb_down": ["climb_down", "down"],
+	&"idle_front": ["idle_front"],
+	&"idle_back": ["idle_back"],
+	&"idle_side": ["idle_side"],
+}
+const EXTRA_ANIMATIONS: Array[StringName] = [&"climb_up", &"climb_down", &"idle_front", &"idle_back", &"idle_side"]
+## A's renderer plays one "idle" and one "climb" for every direction (contract 7.3), so the pictures
+## inside them are swapped to the view of the hero's last direction: up = back, down = front.
+const VIEW_SOURCES: Dictionary = {
+	&"climb": { "up": &"climb_up", "down": &"climb_down" },
+	&"idle": { "up": &"idle_back", "down": &"idle_front", "side": &"idle_side" },
+}
 
 ## Display data for each skin. Prices live ONLY on the backend (catalog.js).
 ## frames: optional SpriteFrames .tres, else a folder of pictures, else default frames.
@@ -25,6 +49,15 @@ const REGISTRY: Dictionary = {
 var _default_frames: SpriteFrames
 var _frames_cache: Dictionary = {}    # skin_id -> SpriteFrames
 var _material_cache: Dictionary = {}  # skin_id -> ShaderMaterial
+var _view_of: Dictionary = {}         # "idle"/"climb" -> view whose pictures it holds now
+
+
+func _ready() -> void:
+	EventBus.hero_moved.connect(func(from_cell: Vector2i, to_cell: Vector2i) -> void: face(to_cell - from_cell))
+	EventBus.hero_turned.connect(face)
+	# rooms start with the hero facing right (SimHero default)
+	EventBus.room_loaded.connect(func(_id: String) -> void: face(Vector2i.RIGHT))
+	EventBus.room_restarted.connect(func(_c: Vector2i) -> void: face(Vector2i.RIGHT))
 
 
 func current_skin() -> String:
@@ -97,29 +130,41 @@ func _get_default_frames() -> SpriteFrames:
 	return _default_frames
 
 
+## Shows the hero's view for direction `dir` (up = back, down = front, left/right = side) in the
+## "idle" and "climb" animations. Every skin shares the default SpriteFrames, so palette skins follow.
+func face(dir: Vector2i) -> void:
+	if dir == Vector2i.ZERO:
+		return
+	var view := "side" if dir.x != 0 else ("up" if dir.y < 0 else "down")
+	var frames := _get_default_frames()
+	for target: StringName in VIEW_SOURCES:
+		var source: StringName = VIEW_SOURCES[target].get(view, &"")
+		if source == &"" or not frames.has_animation(source) or _view_of.get(target) == view:
+			continue
+		_view_of[target] = view
+		frames.clear(target)
+		for i in frames.get_frame_count(source):
+			frames.add_frame(target, frames.get_frame_texture(source, i))
+
+
 ## Builds SpriteFrames from the pictures in `dir`; null if it has none.
 ## Missing animations reuse the first idle frame (or the first frame found).
 func load_folder_frames(dir: String) -> SpriteFrames:
 	var found: Dictionary = {}   # anim -> Array[Texture2D]
-	for anim in ANIMATIONS:
-		for prefix in FRAME_PREFIXES:
-			var base := dir + prefix + String(anim)
-			var textures := _numbered_frames(base)
-			if textures.is_empty():
-				var strip := _find_picture(base)
-				if strip != null:
-					textures = _split_strip(strip)
-			if not textures.is_empty():
-				found[anim] = textures
-				break
+	for anim: StringName in FILE_NAMES:
+		var textures := _find_frames(dir, FILE_NAMES[anim])
+		if not textures.is_empty():
+			found[anim] = textures
 	if found.is_empty():
 		return null
 	var fallback: Texture2D = (found[&"idle"] if found.has(&"idle") else found.values()[0])[0]
 	var frames := SpriteFrames.new()
 	frames.remove_animation(&"default")
-	for anim in ANIMATIONS:
+	for anim in ANIMATIONS + EXTRA_ANIMATIONS:
+		if anim in EXTRA_ANIMATIONS and not found.has(anim):
+			continue
 		frames.add_animation(anim)
-		frames.set_animation_speed(anim, FRAME_FPS)
+		frames.set_animation_speed(anim, ANIM_FPS.get(anim, FRAME_FPS))
 		frames.set_animation_loop(anim, anim != &"win")
 		for tex: Texture2D in found.get(anim, [fallback]):
 			frames.add_frame(anim, tex)
@@ -127,6 +172,21 @@ func load_folder_frames(dir: String) -> SpriteFrames:
 	if not missing.is_empty():
 		print("Skins: %s has no pictures for %s, using the first %s frame" % [dir, missing, "idle" if found.has(&"idle") else "found"])
 	return frames
+
+
+## First file name (with or without "hero_") that has pictures: numbered frames, else one picture/strip.
+func _find_frames(dir: String, names: Array) -> Array[Texture2D]:
+	for file_name: String in names:
+		for prefix in FRAME_PREFIXES:
+			var base := dir + prefix + file_name
+			var textures := _numbered_frames(base)
+			if textures.is_empty():
+				var single := _find_picture(base)
+				if single != null:
+					textures = _split_strip(single)
+			if not textures.is_empty():
+				return textures
+	return []
 
 
 ## anim_0, anim_1, ... (numbering may also start at 1).
@@ -160,18 +220,23 @@ func _split_strip(tex: Texture2D) -> Array[Texture2D]:
 	return result
 
 
-## Scales a frame to one tile high (A's renderer draws the hero at texture size).
+## Makes a frame draw one tile high (A's renderer draws the hero at texture size) while keeping
+## all pixels: a 96 px picture is drawn in 48 world px, so it stays sharp with the 1.5x camera
+## zoom and on big screens. Pictures larger than MAX_FRAME_PX are shrunk to save memory.
+const MAX_FRAME_PX := 192
+
 func _fit_to_tile(image: Image) -> Texture2D:
 	image = image.duplicate()
 	if image.is_compressed():
 		image.decompress()
+	if image.get_height() > MAX_FRAME_PX:
+		var w := maxi(1, roundi(image.get_width() * float(MAX_FRAME_PX) / image.get_height()))
+		image.resize(w, MAX_FRAME_PX, Image.INTERPOLATE_LANCZOS)
+	var tex := ImageTexture.create_from_image(image)
 	var t := Consts.TILE
 	if image.get_height() != t:
-		var w := maxi(1, roundi(image.get_width() * float(t) / image.get_height()))
-		# exact multiples (96, 144, 192 px pixel art) stay crisp with nearest; other sizes are smoothed
-		var exact := image.get_height() % t == 0 and image.get_width() % t == 0
-		image.resize(w, t, Image.INTERPOLATE_NEAREST if exact else Image.INTERPOLATE_LANCZOS)
-	return ImageTexture.create_from_image(image)
+		tex.set_size_override(Vector2i(maxi(1, roundi(image.get_width() * float(t) / image.get_height())), t))
+	return tex
 
 
 ## Until the designers deliver the hero: a light-grey figure (so palette tints are visible).
