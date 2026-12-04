@@ -7,8 +7,10 @@ extends RefCounted
 ## - Changing direction while walking (the step finishes this tick) is immediate, no turn.
 ## - Holding a key walks without a pause between cells.
 ## - One move pressed while busy is remembered and used next (it wins over the held key once).
-## - Walls and objects block: the hero only turns to face them.
+## - Walls, objects and a closed exit block: the hero only turns to face them.
 ## - Vines can be entered; they disappear one tick after the hero enters (dirt_cut).
+## - Entering a diamond collects it; the last diamond opens every exit (exit_opened).
+## - Finishing a step on an open exit completes the level; the hero takes no more input.
 
 ## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
 const C := preload("res://scripts/autoload/consts.gd")
@@ -27,6 +29,12 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		if hero.progress > 0:
 			return
 		walking = true  # the step finished this tick; the next one may start right away
+		if state.exit_open and state.get_floor(hero.cell) == SimTypes.Floor.EXIT and not state.completed:
+			state.completed = true
+			events.append({ "type": "room_completed" })
+
+	if state.completed:
+		return
 
 	if hero.turn_ticks > 0:
 		hero.turn_ticks -= 1
@@ -50,22 +58,44 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		_start_step(state, to, want, events)
 
 
-## Whether the hero may step into `cell` (M3: walls and every object block).
+## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object
+## except a diamond (which is collected).
 static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	if state.get_terrain(cell) == SimTypes.Terrain.WALL:
 		return false
-	return state.object_id_at(cell) == -1
+	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
+		return false
+	var obj := state.object_at(cell)
+	return obj == null or obj.kind == SimTypes.Kind.DIAMOND
+
+
+## Removes a diamond, counts it and opens the exits after the last one.
+## Shared with the gravity rules (a falling diamond that reaches the hero is collected too).
+static func collect_diamond(state: SimState, diamond: SimObject, events: Array[Dictionary]) -> void:
+	var cell := diamond.cell
+	state.remove_object(diamond)
+	state.diamonds_collected += 1
+	events.append({ "type": "diamond_collected", "cell": cell,
+		"collected": state.diamonds_collected, "total": state.diamonds_total })
+	if state.diamonds_collected >= state.diamonds_total and not state.exit_open:
+		state.exit_open = true
+		for i in state.floors.size():
+			if state.floors[i] == SimTypes.Floor.EXIT:
+				events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
 
 
 static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:
 	var hero := state.hero
 	var from := hero.cell
+	var diamond := state.object_at(to)
 	hero.cell = to
 	hero.dir = dir
 	hero.progress = C.STEP_TICKS
 	events.append({ "type": "hero_moved", "from": from, "to": to })
+	if diamond != null and diamond.kind == SimTypes.Kind.DIAMOND:
+		collect_diamond(state, diamond, events)
 	if state.get_terrain(to) == SimTypes.Terrain.DIRT:
 		hero.has_pending_cut = true
 		hero.pending_cut = to

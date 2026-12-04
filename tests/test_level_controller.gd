@@ -149,3 +149,24 @@ func test_hero_animation_follows_movement() -> void:
 	assert_eq(LevelRenderer.hero_animation(hero), &"walk", "horizontal")
 	hero.dir = Vector2i.UP
 	assert_eq(LevelRenderer.hero_animation(hero), &"climb", "vertical")
+
+
+func test_diamond_and_completion_signals() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	level.state = LevelLoader.parse("tiny", "#####\n#P*X#\n#####").state
+	var got: Array = []
+	var on_diamond := func(cell: Vector2i, collected: int, total: int) -> void: got.append(["diamond", cell, collected, total])
+	var on_exit := func(cell: Vector2i) -> void: got.append(["exit", cell])
+	var on_done := func(id: String) -> void: got.append(["done", id])
+	EventBus.diamond_collected.connect(on_diamond)
+	EventBus.exit_opened.connect(on_exit)
+	EventBus.room_completed.connect(on_done)
+	for i in 1 + 2 * Consts.STEP_TICKS:
+		level.run_tick(SimInput.new(Vector2i.RIGHT, Vector2i.RIGHT if i == 0 else Vector2i.ZERO))
+	EventBus.diamond_collected.disconnect(on_diamond)
+	EventBus.exit_opened.disconnect(on_exit)
+	EventBus.room_completed.disconnect(on_done)
+	assert_eq(got, [["diamond", Vector2i(2, 1), 1, 1], ["exit", Vector2i(3, 1)], ["done", "room1"]], "signals in order")
+	assert_eq(level.get_diamonds(), Vector2i(1, 1), "get_diamonds")
+	_free_level(level)

@@ -99,6 +99,8 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 							return Result.fail("%s:%d:%d: ice 'I' must form an exact 2x2 block starting at its top-left cell" % [txt_source, y + 1, x + 1])
 						state.add_object(SimTypes.Kind.ICE, cell, SimTypes.ICE_SIZE)
 
+	state.exit_open = state.diamonds_total == 0  # nothing to collect: the exit starts open
+
 	if not json_text.strip_edges().is_empty():
 		var json_error := _apply_json(state, json_text, json_source)
 		if not json_error.is_empty():

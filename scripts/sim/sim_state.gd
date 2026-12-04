@@ -25,6 +25,8 @@ var chambers: Array[Rect2i] = []
 var diamonds_total: int = 0
 var diamonds_collected: int = 0
 var exit_open: bool = false
+## The hero finished a step on the open exit (room_completed was emitted).
+var completed: bool = false
 var tick: int = 0
 var next_id: int = 0
 
@@ -146,6 +148,7 @@ func duplicate_deep() -> SimState:
 	copy.diamonds_total = diamonds_total
 	copy.diamonds_collected = diamonds_collected
 	copy.exit_open = exit_open
+	copy.completed = completed
 	copy.tick = tick
 	copy.next_id = next_id
 	return copy

@@ -213,6 +213,12 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.hero_turned.emit(e["dir"])
 			"dirt_cut":
 				EventBus.dirt_cut.emit(e["cell"])
+			"diamond_collected":
+				EventBus.diamond_collected.emit(e["cell"], e["collected"], e["total"])
+			"exit_opened":
+				EventBus.exit_opened.emit(e["cell"])
+			"room_completed":
+				EventBus.room_completed.emit(room_id)
 			_:
 				push_warning("unhandled sim event: %s" % e)
 
@@ -226,6 +232,7 @@ func _snap_camera() -> void:
 
 func _update_debug_label() -> void:
 	var view := _camera.view_size()
-	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F11 fullscreen" % [
-		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total,
+	var status := "COMPLETED" if state.completed else ("exit OPEN" if state.exit_open else "exit closed")
+	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F11 fullscreen" % [
+		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total, status,
 		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]
