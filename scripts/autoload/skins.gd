@@ -10,8 +10,19 @@ const PALETTE_SHADER: Shader = preload("res://shaders/palette_swap.gdshader")
 ## Hero pictures (see assets/hero/default/README.md): <anim>_0.png, <anim>_1.png, ... or one strip
 ## <anim>.png with square frames side by side. Every frame is fitted to one tile (Consts.TILE high).
 const FRAME_FPS := 10.0   # the designers' walk GIFs use 100 ms per frame
-## Per-animation speed where the GIF timing differs (idle breathing GIFs: 180 ms per frame).
-const ANIM_FPS: Dictionary = { &"idle": 5.5, &"idle_front": 5.5, &"idle_back": 5.5, &"idle_side": 5.5 }
+## Per-animation speed where the GIF timing differs (idle breathing: 180 ms, push: 110 ms,
+## hold: 120 ms per frame).
+const ANIM_FPS: Dictionary = {
+	&"idle": 5.5, &"idle_front": 5.5, &"idle_back": 5.5, &"idle_side": 5.5, &"push": 9.0, &"hold": 8.3,
+}
+## Per-frame length (x 1 / fps) where the GIF frames differ: the death GIF slows down and stays
+## on the last frame (110,110,110,100,90,90,100,750 ms at 10 fps).
+const FRAME_DURATIONS: Dictionary = { &"die": [1.1, 1.1, 1.1, 1.0, 0.9, 0.9, 1.0, 7.5] }
+## Animations that play once and stop on the last frame.
+const NO_LOOP: Array[StringName] = [&"win", &"die"]
+## Moves the picture forward (toward the facing side) by this part of a tile, so the hands touch
+## the boulder: the push art has a gap in front of the hands, the boulder art one behind it.
+const FORWARD_SHIFT: Dictionary = { &"push": 0.25 }
 const FRAME_EXTENSIONS: Array[String] = ["png", "webp"]
 const FRAME_PREFIXES: Array[String] = ["", "hero_"]   # walk_1.png or hero_walk_1.png
 ## File names accepted for each animation, first match wins (designers use up/down/idle_front).
@@ -28,8 +39,11 @@ const FILE_NAMES: Dictionary = {
 	&"idle_front": ["idle_front"],
 	&"idle_back": ["idle_back"],
 	&"idle_side": ["idle_side"],
+	&"die": ["die", "hold_death"],   # crushed under the boulder (plays once)
 }
-const EXTRA_ANIMATIONS: Array[StringName] = [&"climb_up", &"climb_down", &"idle_front", &"idle_back", &"idle_side"]
+const EXTRA_ANIMATIONS: Array[StringName] = [
+	&"climb_up", &"climb_down", &"idle_front", &"idle_back", &"idle_side", &"die",
+]
 ## A's renderer plays one "idle" and one "climb" for every direction (contract 7.3), so the pictures
 ## inside them are swapped to the view of the hero's last direction: up = back, down = front.
 const VIEW_SOURCES: Dictionary = {
@@ -152,7 +166,7 @@ func face(dir: Vector2i) -> void:
 func load_folder_frames(dir: String) -> SpriteFrames:
 	var found: Dictionary = {}   # anim -> Array[Texture2D]
 	for anim: StringName in FILE_NAMES:
-		var textures := _find_frames(dir, FILE_NAMES[anim])
+		var textures := _find_frames(dir, FILE_NAMES[anim], FORWARD_SHIFT.get(anim, 0.0))
 		if not textures.is_empty():
 			found[anim] = textures
 	if found.is_empty():
@@ -165,9 +179,11 @@ func load_folder_frames(dir: String) -> SpriteFrames:
 			continue
 		frames.add_animation(anim)
 		frames.set_animation_speed(anim, ANIM_FPS.get(anim, FRAME_FPS))
-		frames.set_animation_loop(anim, anim != &"win")
-		for tex: Texture2D in found.get(anim, [fallback]):
-			frames.add_frame(anim, tex)
+		frames.set_animation_loop(anim, anim not in NO_LOOP)
+		var durations: Array = FRAME_DURATIONS.get(anim, [])
+		var textures: Array = found.get(anim, [fallback])
+		for i in textures.size():
+			frames.add_frame(anim, textures[i], durations[i] if i < durations.size() else 1.0)
 	var missing := ANIMATIONS.filter(func(a: StringName) -> bool: return not found.has(a))
 	if not missing.is_empty():
 		print("Skins: %s has no pictures for %s, using the first %s frame" % [dir, missing, "idle" if found.has(&"idle") else "found"])
@@ -175,29 +191,29 @@ func load_folder_frames(dir: String) -> SpriteFrames:
 
 
 ## First file name (with or without "hero_") that has pictures: numbered frames, else one picture/strip.
-func _find_frames(dir: String, names: Array) -> Array[Texture2D]:
+func _find_frames(dir: String, names: Array, shift := 0.0) -> Array[Texture2D]:
 	for file_name: String in names:
 		for prefix in FRAME_PREFIXES:
 			var base := dir + prefix + file_name
-			var textures := _numbered_frames(base)
+			var textures := _numbered_frames(base, shift)
 			if textures.is_empty():
 				var single := _find_picture(base)
 				if single != null:
-					textures = _split_strip(single)
+					textures = _split_strip(single, shift)
 			if not textures.is_empty():
 				return textures
 	return []
 
 
 ## anim_0, anim_1, ... (numbering may also start at 1).
-func _numbered_frames(base: String) -> Array[Texture2D]:
+func _numbered_frames(base: String, shift := 0.0) -> Array[Texture2D]:
 	var result: Array[Texture2D] = []
 	var i := 0 if _find_picture("%s_0" % base) != null else 1
 	while true:
 		var tex := _find_picture("%s_%d" % [base, i])
 		if tex == null:
 			break
-		result.append(_fit_to_tile(tex.get_image()))
+		result.append(_fit_to_tile(tex.get_image(), shift))
 		i += 1
 	return result
 
@@ -211,12 +227,12 @@ func _find_picture(path_no_ext: String) -> Texture2D:
 
 
 ## A strip of square frames side by side (frame width = picture height).
-func _split_strip(tex: Texture2D) -> Array[Texture2D]:
+func _split_strip(tex: Texture2D, shift := 0.0) -> Array[Texture2D]:
 	var result: Array[Texture2D] = []
 	var image := tex.get_image()
 	var h := image.get_height()
 	for k in maxi(1, image.get_width() / h):
-		result.append(_fit_to_tile(image.get_region(Rect2i(k * h, 0, h, h))))
+		result.append(_fit_to_tile(image.get_region(Rect2i(k * h, 0, h, h)), shift))
 	return result
 
 
@@ -225,10 +241,18 @@ func _split_strip(tex: Texture2D) -> Array[Texture2D]:
 ## zoom and on big screens. Pictures larger than MAX_FRAME_PX are shrunk to save memory.
 const MAX_FRAME_PX := 192
 
-func _fit_to_tile(image: Image) -> Texture2D:
+## `shift` (part of a tile) moves the picture forward: the hero sprite is drawn centred, so
+## transparent space twice the shift is added behind him.
+func _fit_to_tile(image: Image, shift := 0.0) -> Texture2D:
 	image = image.duplicate()
 	if image.is_compressed():
 		image.decompress()
+	if shift > 0.0:
+		image.convert(Image.FORMAT_RGBA8)
+		var pad := roundi(image.get_height() * shift) * 2
+		var padded := Image.create(image.get_width() + pad, image.get_height(), false, Image.FORMAT_RGBA8)
+		padded.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i(pad, 0))
+		image = padded
 	if image.get_height() > MAX_FRAME_PX:
 		var w := maxi(1, roundi(image.get_width() * float(MAX_FRAME_PX) / image.get_height()))
 		image.resize(w, MAX_FRAME_PX, Image.INTERPOLATE_LANCZOS)
