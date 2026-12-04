@@ -22,6 +22,8 @@ var on_rot_block_used: bool = false
 ## One move pressed while busy (walking or turning), used as soon as the hero is free; ZERO = none.
 var buffered: Vector2i = Vector2i.ZERO
 ## Vines in this cell disappear on the next tick (the hero entered them this tick).
+## The current step (or charge) is a push; only used to pick the push animation.
+var pushing: bool = false
 var has_pending_cut: bool = false
 var pending_cut: Vector2i = Vector2i.ZERO
 
@@ -41,6 +43,7 @@ func duplicate_hero() -> SimHero:
 	copy.hold_ticks = hold_ticks
 	copy.on_rot_block_used = on_rot_block_used
 	copy.buffered = buffered
+	copy.pushing = pushing
 	copy.has_pending_cut = has_pending_cut
 	copy.pending_cut = pending_cut
 	return copy

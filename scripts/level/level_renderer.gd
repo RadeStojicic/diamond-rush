@@ -172,6 +172,8 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 
 ## Animation name for the hero state (contract 7.3 names).
 static func hero_animation(hero: SimHero) -> StringName:
+	if hero.pushing and (hero.progress > 0 or hero.push_charge < Consts.PUSH_CHARGE_TICKS):
+		return &"push"
 	if hero.progress > 0:
 		return &"climb" if hero.dir.y != 0 else &"walk"
 	if hero.hold_ticks > 0:

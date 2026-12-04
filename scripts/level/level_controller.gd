@@ -234,6 +234,8 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.hero_turned.emit(e["dir"])
 			"dirt_cut":
 				EventBus.dirt_cut.emit(e["cell"])
+			"boulder_pushed":
+				EventBus.boulder_pushed.emit(e["from"], e["to"])
 			"diamond_collected":
 				EventBus.diamond_collected.emit(e["cell"], e["collected"], e["total"])
 			"exit_opened":

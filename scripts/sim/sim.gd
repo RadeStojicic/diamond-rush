@@ -9,6 +9,7 @@ extends RefCounted
 ##   { type: "hero_moved",  from: Vector2i, to: Vector2i }
 ##   { type: "hero_turned", dir: Vector2i }
 ##   { type: "dirt_cut",    cell: Vector2i }
+##   { type: "boulder_pushed", from: Vector2i, to: Vector2i }
 ##   { type: "diamond_collected", cell: Vector2i, collected: int, total: int }
 ##   { type: "exit_opened", cell: Vector2i }       (one per exit tile)
 ##   { type: "room_completed" }                    (controller adds the room id)

@@ -11,6 +11,7 @@ extends RefCounted
 ## - Vines can be entered; they disappear one tick after the hero enters (dirt_cut).
 ## - Entering a diamond collects it; the last diamond opens every exit (exit_opened).
 ## - Finishing a step on an open exit completes the level; the hero takes no more input.
+## - Boulders can be pushed left/right after a short charge (see _push_attempt).
 
 ## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
 const C := preload("res://scripts/autoload/consts.gd")
@@ -46,6 +47,7 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	var want := hero.buffered if hero.buffered != Vector2i.ZERO else input.dir
 	hero.buffered = Vector2i.ZERO
 	if want == Vector2i.ZERO:
+		hero.push_charge = C.PUSH_CHARGE_TICKS  # an idle tick restores the wait
 		return
 
 	if want != hero.facing:
@@ -53,11 +55,44 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		events.append({ "type": "hero_turned", "dir": want })
 		if not walking:
 			hero.turn_ticks = SimTypes.HERO_TURN_TICKS
+			hero.push_charge = C.PUSH_CHARGE_TICKS
 			return
 
 	var to := hero.cell + want
+	var target := state.object_at(to)
+	if target != null and target.kind == SimTypes.Kind.BOULDER:
+		_push_attempt(state, target, want, events)
+		return
+	hero.push_charge = C.PUSH_CHARGE_TICKS
 	if can_enter(state, to):
 		_start_step(state, to, want, events)
+
+
+## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
+## open for objects and the boulder at rest. The charge counts down while pushing and the boulder
+## moves on the PUSH_CHARGE_TICKS-th attempt in a row; it stays empty while the key is held,
+## so the next pushes need no wait. Boulder and hero move in the same tick.
+static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var behind := boulder.cell + dir
+	if dir.y != 0 or boulder.progress > 0 or not GravityRules.is_open(state, behind):
+		hero.push_charge = C.PUSH_CHARGE_TICKS
+		return
+	hero.push_charge = maxi(hero.push_charge - 1, 0)
+	hero.pushing = true  # shows the push animation while charging
+	if hero.push_charge > 0:
+		return
+	var from := boulder.cell
+	state.move_object(boulder, behind)
+	boulder.dir = dir
+	boulder.progress = C.STEP_TICKS
+	boulder.fall_count = 0  # pushed, not falling: falls only once the slide ends with nothing below
+	boulder.wobble = 0
+	boulder.roll_dir = 0
+	boulder.moved_this_tick = true
+	events.append({ "type": "boulder_pushed", "from": from, "to": behind })
+	_start_step(state, from, dir, events)
+	hero.pushing = true
 
 
 ## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object
@@ -121,6 +156,7 @@ static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Ar
 	hero.cell = to
 	hero.dir = dir
 	hero.progress = C.STEP_TICKS
+	hero.pushing = false
 	events.append({ "type": "hero_moved", "from": from, "to": to })
 	if diamond != null and diamond.kind == SimTypes.Kind.DIAMOND:
 		collect_diamond(state, diamond, events)
