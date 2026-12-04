@@ -4,5 +4,8 @@
     { "x": 6, "y": 32, "id": "r1_msg_cut" },
     { "x": 12, "y": 31, "id": "r1_msg_snake" },
     { "x": 35, "y": 32, "id": "r1_msg_push" }
+  ],
+  "chambers": [
+    { "x": 36, "y": 5, "size": 7 }
   ]
 }

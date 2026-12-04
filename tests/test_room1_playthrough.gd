@@ -9,10 +9,14 @@ const MAX_TICKS_PER_LEG := 3000
 ## Corridors the bot must not walk along (snakes patrol there).
 const SNAKE_CORRIDOR_B := Rect2i(13, 33, 18, 1)
 const SNAKE_CORRIDOR_D := Rect2i(36, 21, 17, 1)
+## The rotation chamber (room1.json) and its R block; other legs must not wander through it.
+const CHAMBER := Rect2i(36, 5, 7, 7)
+const CHAMBER_R := Vector2i(39, 8)
 
 var _s: SimState
 var _error := ""
 var _log: PackedStringArray = []
+var _rotations := 0
 
 
 func test_room1_can_be_completed() -> void:
@@ -56,14 +60,28 @@ func test_room1_can_be_completed() -> void:
 	# up to the top layer, around the boulder over the shaft
 	_go(Vector2i(30, 8))
 	_go(Vector2i(31, 4))
+	# G: rotation chamber. Turn it so the sealed niche drops its diamond onto the hero,
+	# then step off and on again: the second turn brings the side doorways back.
+	_go(Vector2i(35, 8), [CHAMBER])
+	var before := _s.diamonds_collected
+	_go(CHAMBER_R)
+	_expect_rotations(1)
+	_idle(6 * Consts.STEP_TICKS)  # the niche diamond falls through the open roof
+	if _error.is_empty() and _s.diamonds_collected != before + 1:
+		_fail("the niche diamond did not reach the hero")
+	_go(CHAMBER_R + Vector2i.LEFT)
+	_go(CHAMBER_R)
+	_expect_rotations(2)
+	_idle(4 * Consts.STEP_TICKS)  # let the loose boulder land
+	_go(Vector2i(35, 8))
 	# E: vault
-	_go(Vector2i(11, 8))
+	_go(Vector2i(11, 8), [CHAMBER])
 	_go(Vector2i(8, 8))
 	_go(Vector2i(5, 8))
 	# exit
 	assert_eq(_s.diamonds_collected, total, "all diamonds before the exit")
 	assert_true(_s.exit_open, "exit open")
-	_go(Vector2i(52, 5))
+	_go(Vector2i(52, 5), [CHAMBER])
 	_idle(Consts.STEP_TICKS + 1)
 
 	assert_eq(_error, "", "playthrough failed:\n        " + "\n        ".join(_log))
@@ -129,6 +147,10 @@ func _idle(n: int) -> void:
 
 
 func _tick(input: SimInput) -> Array[Dictionary]:
+	if _s.rot_ready:
+		# The controller would play the 0.85 s animation here; the bot turns the chamber at once.
+		RotationRules.apply(_s)
+		_rotations += 1
 	var events := Sim.tick(_s, input)
 	if _s.hero_dead and _error.is_empty():
 		_fail("hero died (%s) at %s" % [_s.death_cause, _s.hero.cell])
@@ -138,6 +160,16 @@ func _tick(input: SimInput) -> Array[Dictionary]:
 func _fail(message: String) -> void:
 	_error = message
 	_log.append("FAILED: " + message)
+
+
+## Waits (max 100 ticks) until the chamber has turned `count` times in total.
+func _expect_rotations(count: int) -> void:
+	for i in 100:
+		if not _error.is_empty() or _rotations >= count:
+			break
+		_tick(SimInput.new())
+	if _error.is_empty() and _rotations < count:
+		_fail("chamber turned %d times, expected %d" % [_rotations, count])
 
 
 func _expect_object(cell: Vector2i, kind: SimTypes.Kind, what: String) -> void:
