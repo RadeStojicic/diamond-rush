@@ -16,16 +16,19 @@ extends RefCounted
 ##   { type: "object_landed", cell: Vector2i, kind: SimTypes.Kind }
 ##   { type: "hero_died",   cause: String }        ("crushed" | "snake")
 ##   { type: "snake_killed", cell: Vector2i }
+##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
+## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 
 
 static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
-	if state.hero_dead:
+	if state.hero_dead or state.rot_ready:
 		return events
 	state.tick += 1
 	GravityRules.tick(state, events)
 	HeroRules.tick(state, input, events)
 	HeroRules.update_hold(state, events)
 	SnakeRules.tick(state, events)
+	RotationRules.update(state, events)
 	return events

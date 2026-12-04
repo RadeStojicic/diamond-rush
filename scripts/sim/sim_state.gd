@@ -30,6 +30,15 @@ var completed: bool = false
 ## The hero died this tick; the sim is frozen until the controller rewinds.
 var hero_dead: bool = false
 var death_cause: String = ""
+## Requested chamber rotation (RotationRules): chamber index or -1 = none.
+var rot_chamber: int = -1
+var rot_clockwise: bool = true
+## The R/L block that requested it.
+var rot_cell: Vector2i = Vector2i.ZERO
+## Ticks spent waiting for the chamber to settle.
+var rot_wait: int = 0
+## The chamber is settled: the sim is frozen until the controller calls RotationRules.apply().
+var rot_ready: bool = false
 var tick: int = 0
 var next_id: int = 0
 
@@ -154,6 +163,11 @@ func duplicate_deep() -> SimState:
 	copy.completed = completed
 	copy.hero_dead = hero_dead
 	copy.death_cause = death_cause
+	copy.rot_chamber = rot_chamber
+	copy.rot_clockwise = rot_clockwise
+	copy.rot_cell = rot_cell
+	copy.rot_wait = rot_wait
+	copy.rot_ready = rot_ready
 	copy.tick = tick
 	copy.next_id = next_id
 	return copy

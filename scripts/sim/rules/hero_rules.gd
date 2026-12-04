@@ -12,6 +12,8 @@ extends RefCounted
 ## - Entering a diamond collects it; the last diamond opens every exit (exit_opened).
 ## - Finishing a step on an open exit completes the level; the hero takes no more input.
 ## - Boulders can be pushed left/right after a short charge (see _push_attempt).
+## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
+##   the hero takes no input until it is done.
 
 ## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
 const C := preload("res://scripts/autoload/consts.gd")
@@ -22,6 +24,11 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	if state.hero_dead:
 		return
 	_apply_pending_cut(state, events)
+	if state.rot_chamber >= 0:
+		# Waiting for a chamber rotation: no input (RotationRules).
+		hero.buffered = Vector2i.ZERO
+		hero.push_charge = C.PUSH_CHARGE_TICKS
+		return
 
 	if input.pressed != Vector2i.ZERO:
 		hero.buffered = input.pressed
@@ -35,6 +42,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		if state.exit_open and state.get_floor(hero.cell) == SimTypes.Floor.EXIT and not state.completed:
 			state.completed = true
 			events.append({ "type": "room_completed" })
+		elif RotationRules.try_request(state):
+			hero.buffered = Vector2i.ZERO
+			return
 
 	if state.completed:
 		return
@@ -157,6 +167,7 @@ static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Ar
 	hero.dir = dir
 	hero.progress = C.STEP_TICKS
 	hero.pushing = false
+	hero.on_rot_block_used = false  # stepping off a rotation block re-arms it
 	events.append({ "type": "hero_moved", "from": from, "to": to })
 	if diamond != null and diamond.kind == SimTypes.Kind.DIAMOND:
 		collect_diamond(state, diamond, events)

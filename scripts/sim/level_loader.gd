@@ -185,7 +185,18 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 			var rect := Rect2i(origin, Vector2i(int(size), int(size)))
 			if not level_rect.encloses(rect):
 				return "%s: chamber %s does not fit inside the %dx%d level" % [where, rect, state.width, state.height]
+			for other in state.chambers:
+				if other.intersects(rect):
+					return "%s: chamber %s overlaps chamber %s" % [where, rect, other]
 			state.chambers.append(rect)
+		# A multi-cell object (ice) must turn as a whole: fully inside a chamber or fully outside.
+		for obj: SimObject in state.objects.values():
+			if obj.footprint == 1:
+				continue
+			var area := Rect2i(obj.cell, Vector2i(obj.footprint, obj.footprint))
+			for rect in state.chambers:
+				if rect.intersects(area) and not rect.encloses(area):
+					return "%s: the %s at %s crosses the edge of chamber %s" % [source, SimTypes.Kind.keys()[obj.kind], obj.cell, rect]
 	return ""
 
 

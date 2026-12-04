@@ -4,7 +4,8 @@ extends Node2D
 ## place that emits EventBus signals for the core. Runs Sim.tick at Consts.TICK_HZ and draws the
 ## state every frame, interpolated between ticks.
 ##
-## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room.
+## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room,
+## F7 rotation sandbox level.
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
@@ -19,6 +20,12 @@ const MAX_UNDO := 300
 ## Camera shake when a boulder lands on screen.
 const LAND_SHAKE_PX := 3.0
 const LAND_SHAKE_TIME := 0.15
+## Gentle camera shake while a rotation block glows (Plan A 6.1).
+const ROT_SHAKE_PX := 2.0
+## Debug level with a rotation chamber (F7).
+const SANDBOX_ROOM := "sandbox"
+
+enum RotPhase { NONE, WARNING, TURNING }
 
 var state: SimState = null
 var room_id := ""
@@ -37,6 +44,8 @@ var _pending_room := ""
 var _tick_acc := 0.0
 var _input := InputReader.new()
 var _death_timer := 0.0
+var _rot_phase := RotPhase.NONE
+var _rot_time := 0.0
 
 @onready var _world: LevelRenderer = $World
 @onready var _camera: CameraRig = $CameraRig
@@ -72,7 +81,7 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _input.handle_event(event):
 		return  # not marked handled: UI that listens for the same keys still gets them
-	if _input_enabled and not _fly_mode:
+	if _input_enabled and not _fly_mode and not is_rotating():
 		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
 			undo()
 			get_viewport().set_input_as_handled()
@@ -91,6 +100,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			load_room(room_id)
 	elif event.is_action_pressed(&"debug_next_room"):
 		load_room(next_room(room_id, Consts.ROOMS, _level_file_exists))
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F7:
+		load_room(SANDBOX_ROOM)
 	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F2:
 		_fly_mode = not _fly_mode
 		_fly_point = _camera.position
@@ -204,6 +215,11 @@ func undo() -> void:
 	EventBus.undo_performed.emit(state.hero.cell)
 
 
+## A chamber rotation is requested, glowing or turning (undo and restart wait for it).
+func is_rotating() -> bool:
+	return _rot_phase != RotPhase.NONE or (state != null and state.rot_chamber >= 0)
+
+
 func get_undo_depth() -> int:
 	return _undo_stack.size()
 
@@ -235,6 +251,9 @@ func _advance(delta: float) -> void:
 		if _death_timer <= 0.0:
 			_rewind_after_death()
 		return
+	if _rot_phase != RotPhase.NONE:
+		_advance_rotation(delta)
+		return
 	_tick_acc += delta
 	var ticks := 0
 	while _tick_acc >= Consts.TICK:
@@ -244,6 +263,33 @@ func _advance(delta: float) -> void:
 			_tick_acc = 0.0
 			break
 		run_tick(_read_input())
+		if _rot_phase != RotPhase.NONE:
+			_tick_acc = 0.0  # the sim is frozen until the chamber has turned
+			break
+
+
+## Warning glow (ROT_WARN_TIME), then the chamber turns (ROT_TIME), then the data is rotated.
+func _advance_rotation(delta: float) -> void:
+	var clockwise := state.rot_clockwise
+	if _rot_phase == RotPhase.WARNING:
+		_rot_time -= delta
+		if _rot_time > 0.0:
+			return
+		_rot_phase = RotPhase.TURNING
+		_rot_time = 0.0
+		_world.begin_rotation(state, state.chambers[state.rot_chamber])
+		EventBus.rotation_started.emit(clockwise)
+		return
+	_rot_time += delta
+	var k := clampf(_rot_time / Consts.ROT_TIME, 0.0, 1.0)
+	_world.set_rotation_angle(smoothstep(0.0, 1.0, k) * PI * 0.5 * (1.0 if clockwise else -1.0))
+	if k < 1.0:
+		return
+	RotationRules.apply(state)
+	_world.end_rotation()
+	_rot_phase = RotPhase.NONE
+	_rot_time = 0.0
+	EventBus.rotation_finished.emit(clockwise)
 
 
 func _read_input() -> SimInput:
@@ -257,6 +303,9 @@ func _read_input() -> SimInput:
 func _reset_timing() -> void:
 	_tick_acc = 0.0
 	_death_timer = 0.0
+	_rot_phase = RotPhase.NONE
+	_rot_time = 0.0
+	_world.end_rotation()
 	_input.clear()
 
 
@@ -285,7 +334,7 @@ func _restore(snapshot: SimState) -> void:
 
 func _may_step(input: SimInput) -> bool:
 	var hero := state.hero
-	if state.hero_dead or state.completed or hero.progress > 1 or hero.turn_ticks > 1:
+	if state.hero_dead or state.completed or state.rot_chamber >= 0 or hero.progress > 1 or hero.turn_ticks > 1:
 		return false
 	return input.dir != Vector2i.ZERO or input.pressed != Vector2i.ZERO or hero.buffered != Vector2i.ZERO
 
@@ -328,6 +377,11 @@ func _emit(events: Array[Dictionary]) -> void:
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
 				EventBus.hero_died.emit(e["cause"])
+			"rotation_ready":
+				_rot_phase = RotPhase.WARNING
+				_rot_time = Consts.ROT_WARN_TIME
+				_camera.shake(ROT_SHAKE_PX, Consts.ROT_WARN_TIME)
+				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
 			_:
 				push_warning("unhandled sim event: %s" % e)
 
@@ -342,6 +396,8 @@ func _snap_camera() -> void:
 func _update_debug_label() -> void:
 	var view := _camera.view_size()
 	var status := "COMPLETED" if state.completed else ("exit OPEN" if state.exit_open else "exit closed")
-	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F11 fullscreen" % [
+	if is_rotating():
+		status += "  ROTATING"
+	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F7 sandbox   F11 fullscreen" % [
 		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total, status,
 		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]
