@@ -116,10 +116,11 @@ func test_walls_block_and_the_hero_only_turns() -> void:
 
 
 func test_objects_block() -> void:
-	for ch in ["E", "D"]:  # boulders are pushed (test_pushing.gd)
-		var s := _state("#####\n#P%s-#\n#####" % ch)
+	# boulders are pushed (test_pushing.gd); D blocks only while diamonds are left (test_ice_and_big_diamond.gd)
+	for ch in ["E", "D"]:
+		var s := _state("######\n#P%s-*#\n######" % ch)
 		_hold(s, R, 10)
-		assert_eq(s.hero.cell, Vector2i(1, 1), "'%s' blocks (until its own rule exists)" % ch)
+		assert_eq(s.hero.cell, Vector2i(1, 1), "'%s' blocks" % ch)
 
 
 func test_rotation_blocks_do_not_block() -> void:

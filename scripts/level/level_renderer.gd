@@ -10,6 +10,8 @@ const WOBBLE_PX := 3.0
 const PUSH_LEAN_PX := 5.0
 const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
+## The big diamond is one cell in the sim but drawn 2x2 cells large, centred, resting on its cell.
+const BIG_DIAMOND_OFFSET := Vector2(-0.5, -1.0) * Consts.TILE
 
 @onready var _background: ColorRect = $Background
 @onready var _floors: TileMapLayer = $Floors
@@ -232,6 +234,8 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			sprite.flip_h = obj.dir.x < 0  # placeholder art faces right
 			continue
 		sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha)
+		if obj.kind == SimTypes.Kind.BIG_DIAMOND:
+			sprite.position += BIG_DIAMOND_OFFSET
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
 			sprite.position.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX

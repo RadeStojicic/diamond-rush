@@ -77,9 +77,11 @@ static func object_texture(kind: SimTypes.Kind) -> Texture2D:
 			img.fill_rect(Rect2i(3, 3, s - 6, s - 6), ICE)
 			img.fill_rect(Rect2i(t - 10, t - 22, 20, 44), Color(0.35, 0.45, 0.55, 0.8))
 		SimTypes.Kind.BIG_DIAMOND:
-			img = _blank(t)
-			_rhombus(img, Vector2(t, t) * 0.5, 23.0, BIG_DIAMOND_DARK)
-			_rhombus(img, Vector2(t, t) * 0.5, 19.0, BIG_DIAMOND)
+			# Drawn 2×2 cells large around its one cell (LevelRenderer.BIG_DIAMOND_OFFSET).
+			img = _blank(t * 2)
+			_rhombus(img, Vector2(t, t), 46.0, BIG_DIAMOND_DARK)
+			_rhombus(img, Vector2(t, t), 39.0, BIG_DIAMOND)
+			_rhombus(img, Vector2(t * 0.8, t * 0.7), 9.0, Color(1, 1, 1, 0.7))
 		_:
 			img = _blank(t)
 			img.fill(Color.MAGENTA)

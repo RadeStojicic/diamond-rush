@@ -402,6 +402,12 @@ func _emit(events: Array[Dictionary]) -> void:
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
 				EventBus.hero_died.emit(e["cause"])
+			"ice_broken":
+				_camera.shake(LAND_SHAKE_PX * 2.0, LAND_SHAKE_TIME * 2.0)
+				EventBus.ice_broken.emit(e["cell"])
+			"final_diamond_touched":
+				set_input_enabled(false)  # Plan A 5.3: the ending takes over (Developer B)
+				EventBus.final_diamond_touched.emit()
 			"rotation_ready":
 				_rot_phase = RotPhase.WARNING
 				_rot_time = Consts.ROT_WARN_TIME
