@@ -1,6 +1,7 @@
 extends SceneTree
 ## Minimal headless test runner (no add-ons).
 ## Run from the project folder:   godot --headless -s tests/run_tests.gd
+## Only some files:                godot --headless -s tests/run_tests.gd -- room1   (file name contains "room1")
 ## Exit code 0 = all passed, 1 = at least one failure.
 ##
 ## Every file tests/test_*.gd must extend TestCase; every method whose name starts with
@@ -38,7 +39,10 @@ func _run() -> void:
 
 func _test_files() -> PackedStringArray:
 	var files := PackedStringArray()
+	var only := OS.get_cmdline_user_args()
 	for file_name in DirAccess.get_files_at(TESTS_DIR):
+		if not only.is_empty() and not Array(only).any(func(s: String) -> bool: return file_name.contains(s)):
+			continue
 		if file_name.begins_with("test_") and file_name.ends_with(".gd"):
 			files.append(file_name)
 	files.sort()

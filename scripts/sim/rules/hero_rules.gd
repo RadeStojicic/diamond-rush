@@ -90,6 +90,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	hero.push_charge = C.PUSH_CHARGE_TICKS
 	if can_enter(state, to):
 		_start_step(state, to, want, events)
+	elif state.in_bounds(to) and state.get_floor(to) == SimTypes.Floor.EXIT and not state.exit_open and target == null:
+		# Walking into the closed gate: the controller shows what is still missing.
+		events.append({ "type": "exit_locked", "cell": to })
 
 
 ## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
@@ -124,7 +127,8 @@ static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, ev
 static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
-	if state.get_terrain(cell) == SimTypes.Terrain.WALL:
+	var terrain := state.get_terrain(cell)
+	if terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR:
 		return false
 	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
 		return false
@@ -176,15 +180,25 @@ static func is_chest_open(chest: SimObject) -> bool:
 	return chest.data.get("open", false)
 
 
-## Opens a closed chest and counts what is inside (one diamond_collected per diamond).
+## A gold chest still hidden in the wall (until the friend snake reveals it).
+static func is_chest_hidden(chest: SimObject) -> bool:
+	return chest.data.get("hidden", false)
+
+
+## Opens a closed chest: a gold chest gives its fragments (one diamond_collected each), the blue
+## main chest the key diamond (key_collected). A chest hidden in the wall does not open.
 static func open_chest(state: SimState, chest: SimObject, events: Array[Dictionary]) -> void:
-	if is_chest_open(chest):
+	if is_chest_open(chest) or is_chest_hidden(chest):
 		return
 	chest.data["open"] = true
 	var count := SimTypes.GOLD_CHEST_DIAMONDS if chest.kind == SimTypes.Kind.CHEST_GOLD else SimTypes.BLUE_CHEST_DIAMONDS
 	events.append({ "type": "chest_opened", "cell": chest.cell, "kind": chest.kind, "diamonds": count })
 	for i in count:
 		_count_diamond(state, chest.cell, events)
+	if chest.kind == SimTypes.Kind.CHEST_BLUE:
+		state.has_key = true
+		events.append({ "type": "key_collected", "cell": chest.cell })
+		update_exit(state, events)
 
 
 ## Opens every secret-wall cell connected to `cell` (4 directions) at once and uncovers the hidden
@@ -212,13 +226,20 @@ static func reveal_secret(state: SimState, cell: Vector2i, events: Array[Diction
 
 static func _count_diamond(state: SimState, cell: Vector2i, events: Array[Dictionary]) -> void:
 	state.diamonds_collected += 1
+	# "total" is what the HUD counts towards: the fragments the exit needs.
 	events.append({ "type": "diamond_collected", "cell": cell,
-		"collected": state.diamonds_collected, "total": state.diamonds_total })
-	if state.diamonds_collected >= state.diamonds_total and not state.exit_open:
-		state.exit_open = true
-		for i in state.floors.size():
-			if state.floors[i] == SimTypes.Floor.EXIT:
-				events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
+		"collected": state.diamonds_collected, "total": state.needed() })
+	update_exit(state, events)
+
+
+## Opens every exit once the exit rule holds (fragments + key diamond).
+static func update_exit(state: SimState, events: Array[Dictionary]) -> void:
+	if state.exit_open or not state.exit_ready():
+		return
+	state.exit_open = true
+	for i in state.floors.size():
+		if state.floors[i] == SimTypes.Floor.EXIT:
+			events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
 
 
 static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:

@@ -22,6 +22,11 @@ extends RefCounted
 ##   { type: "chest_opened", cell: Vector2i, kind: SimTypes.Kind, diamonds: int }
 ##                                                 (followed by one diamond_collected per diamond)
 ##   { type: "secret_found", cell: Vector2i, cells: Array[Vector2i] }  (the passage is open now)
+##   { type: "key_collected", cell: Vector2i }   (the main chest gave its key diamond)
+##   { type: "exit_locked", cell: Vector2i }     (the hero walked into the closed gate)
+##   friend snake (FriendRules): friend_freed, friend_crack, door_opening, door_opened,
+##     door_slammed, escape_started, friend_cut, friend_bite, hidden_chest_revealed (all with cell)
+##   { type: "water_rose", row: int }            (WaterRules; hero_died cause "water")
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 ## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 
@@ -35,5 +40,7 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	HeroRules.tick(state, input, events)
 	HeroRules.update_hold(state, events)
 	SnakeRules.tick(state, events)
+	FriendRules.tick(state, events)
+	WaterRules.tick(state, events)
 	RotationRules.update(state, events)
 	return events

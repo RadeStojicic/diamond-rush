@@ -42,7 +42,7 @@ func test_room1_messages_are_on_the_way() -> void:
 				reachable.append(id)
 				break
 	reachable.sort()
-	assert_eq(reachable, ["r1_msg_cut", "r1_msg_push", "r1_msg_snake"] as Array[String], "every room1 message can be walked up to")
+	assert_eq(reachable, ["r1_msg_boulder", "r1_msg_hero", "r1_msg_start", "r1_msg_stuck"] as Array[String], "every room1 message can be walked up to")
 
 
 func test_controller_signals_on_walk_undo_and_restart() -> void:
