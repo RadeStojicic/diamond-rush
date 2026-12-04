@@ -306,6 +306,8 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.object_landed.emit(cell, e["kind"])
 				if e["kind"] == SimTypes.Kind.BOULDER and _camera.visible_rect().has_point((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE):
 					_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"snake_killed":
+				EventBus.snake_killed.emit(e["cell"])
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
 				EventBus.hero_died.emit(e["cause"])

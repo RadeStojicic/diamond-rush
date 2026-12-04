@@ -27,6 +27,9 @@ const HERO_TURN_TICKS := 3
 ## Ticks an object wobbles before it rolls off a round object (Plan A: 3-4).
 const ROLL_WOBBLE_TICKS := 4
 
+## Direction a snake starts patrolling in (and after a chamber rotation).
+const SNAKE_START_DIR := Vector2i(-1, 0)
+
 ## Side length of the ice block (always 2×2, contract 7.5).
 const ICE_SIZE := 2
 

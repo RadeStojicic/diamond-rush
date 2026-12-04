@@ -72,11 +72,14 @@ func test_no_pushing_up_or_down() -> void:
 
 
 func test_cannot_push_into_walls_objects_vines_or_the_exit() -> void:
-	for behind in ["#", "O", "*", ".", "X", "E"]:
+	for behind in ["#", "O", "*", ".", "X"]:
 		var s := _state("######\n#PO%s-#\n######" % behind)
 		_hold(s, R, 40)
 		assert_eq(_kind_at(s, Vector2i(2, 1)), BOULDER, "blocked by '%s'" % behind)
 		assert_eq(s.hero.cell, Vector2i(1, 1), "hero stays ('%s')" % behind)
+	var boxed := _state("#####\n#POE#\n#####")  # snake boxed in between the boulder and the wall
+	_hold(boxed, R, 40)
+	assert_eq(_kind_at(boxed, Vector2i(2, 1)), BOULDER, "blocked by a snake")
 
 
 func test_ice_blocks_and_cannot_be_pushed() -> void:

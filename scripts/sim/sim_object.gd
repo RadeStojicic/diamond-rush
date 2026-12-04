@@ -19,6 +19,8 @@ var wobble: int = 0
 var roll_dir: int = 0
 ## Number of cells fallen in the current fall (0 = was resting).
 var fall_count: int = 0
+## Snake: ticks left standing still before turning around (blocked), 0 = not waiting.
+var wait: int = 0
 var moved_this_tick: bool = false
 ## Free-form extra data. Must only hold value types (it is duplicated deeply).
 var data: Dictionary = {}
@@ -51,6 +53,7 @@ func duplicate_object() -> SimObject:
 	copy.wobble = wobble
 	copy.roll_dir = roll_dir
 	copy.fall_count = fall_count
+	copy.wait = wait
 	copy.moved_this_tick = moved_this_tick
 	copy.data = data.duplicate(true)
 	return copy

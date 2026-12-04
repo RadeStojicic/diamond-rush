@@ -81,7 +81,7 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.add_object(SimTypes.Kind.DIAMOND, cell)
 					state.diamonds_total += 1
 				SimTypes.CHAR_SNAKE:
-					state.add_object(SimTypes.Kind.SNAKE, cell)
+					state.add_object(SimTypes.Kind.SNAKE, cell).dir = SimTypes.SNAKE_START_DIR
 				SimTypes.CHAR_BIG_DIAMOND:
 					state.add_object(SimTypes.Kind.BIG_DIAMOND, cell)
 				SimTypes.CHAR_HERO:

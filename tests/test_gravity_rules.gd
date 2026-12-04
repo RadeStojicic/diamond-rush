@@ -128,7 +128,15 @@ func test_a_stack_falls_together() -> void:
 
 func test_room1_is_at_rest_when_loaded() -> void:
 	var s := LevelLoader.load_level("room1").state
-	var before := s.grid.duplicate()
+	var before := _resting_cells(s)
 	var events := _ticks(s, 30)
-	assert_eq(s.grid, before, "no object moves without the player")
+	assert_eq(_resting_cells(s), before, "no boulder/diamond moves without the player (snakes patrol)")
 	assert_true(events.is_empty(), "no events")
+
+
+func _resting_cells(s: SimState) -> Dictionary:
+	var cells := {}
+	for obj: SimObject in s.objects.values():
+		if obj.kind != SimTypes.Kind.SNAKE:
+			cells[obj.id] = obj.cell
+	return cells

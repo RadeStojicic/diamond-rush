@@ -11,6 +11,7 @@ extends RefCounted
 ## - An object that is already falling and reaches the hero: a boulder crushes the hero,
 ##   a diamond is collected.
 ## - When a fall ends on something: object_landed.
+## - A falling boulder that reaches a snake kills it (snake_killed) and keeps falling.
 ## - Rolling (Plan A 3.1): an object resting on a resting boulder/diamond rolls left first, then
 ##   right, after a short wobble. Never off walls, vines, snakes, ice or the hero.
 
@@ -60,6 +61,12 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 			obj.fall_count = 0
 			HeroRules.kill_hero(state, "crushed", events)
 		return
+
+	var under := state.object_at(below)
+	if under != null and under.kind == SimTypes.Kind.SNAKE and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
+		# A falling boulder kills the snake and keeps falling (Plan A 5.1).
+		state.remove_object(under)
+		events.append({ "type": "snake_killed", "cell": below })
 
 	if is_open(state, below):
 		state.move_object(obj, below)

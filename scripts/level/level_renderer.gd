@@ -93,8 +93,8 @@ func set_debug_view(rect: Rect2) -> void:
 
 ## Top-left pixel of something sliding into `cell`: the cell changes at the start of a step,
 ## the drawing lags behind by the remaining part of the step.
-static func slide_position(cell: Vector2i, dir: Vector2i, progress: int, alpha: float) -> Vector2:
-	var remaining := maxf(progress - alpha, 0.0) / Consts.STEP_TICKS
+static func slide_position(cell: Vector2i, dir: Vector2i, progress: int, alpha: float, step_ticks: int = Consts.STEP_TICKS) -> Vector2:
+	var remaining := maxf(progress - alpha, 0.0) / step_ticks
 	return (Vector2(cell) - Vector2(dir) * remaining) * Consts.TILE
 
 
@@ -152,6 +152,10 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			sprite.name = "Obj%d" % obj.id
 			_objects.add_child(sprite)
 			_sprites[obj.id] = sprite
+		if obj.kind == SimTypes.Kind.SNAKE:
+			sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
+			sprite.flip_h = obj.dir.x < 0  # placeholder art faces right
+			continue
 		sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha)
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.

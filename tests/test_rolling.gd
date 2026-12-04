@@ -53,10 +53,13 @@ func test_needs_both_the_side_and_the_cell_below_it() -> void:
 
 
 func test_does_not_roll_off_walls_vines_snakes_or_ice() -> void:
-	for support in ["#", ".", "E"]:
+	for support in ["#", "."]:
 		var s := _state("#####\n#-O-#\n#-%s-#\n#-#P#\n#####" % support)
 		_ticks(s, 30)
 		assert_eq(_kind_at(s, Vector2i(2, 1)), BOULDER, "stays on '%s'" % support)
+	# A snake walks away, so check the rule itself while it is underneath.
+	var on_snake := _state("#####\n#-O-#\n#-E-#\n#-#P#\n#####")
+	assert_eq(GravityRules.roll_side(on_snake, on_snake.object_at(Vector2i(2, 1))), 0, "no roll off a snake")
 	var ice := _state("######\n#-O--#\n#-II-#\n#-IIP#\n######")
 	_ticks(ice, 30)
 	assert_eq(_kind_at(ice, Vector2i(2, 1)), BOULDER, "stays on ice")

@@ -3,7 +3,7 @@ extends RefCounted
 ## One simulation tick (20 Hz). Pure: changes the SimState and returns events, never touches nodes.
 ##
 ## Fixed rule order: objects (gravity), then the hero (movement, then the hold timer),
-## then snakes (M9). Once the hero is dead the sim is frozen until the controller rewinds.
+## then snakes. Once the hero is dead the sim is frozen until the controller rewinds.
 ##
 ## Events are Dictionaries with a "type" named after the EventBus signal they become:
 ##   { type: "hero_moved",  from: Vector2i, to: Vector2i }
@@ -15,6 +15,7 @@ extends RefCounted
 ##   { type: "room_completed" }                    (controller adds the room id)
 ##   { type: "object_landed", cell: Vector2i, kind: SimTypes.Kind }
 ##   { type: "hero_died",   cause: String }        ("crushed" | "snake")
+##   { type: "snake_killed", cell: Vector2i }
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 
 
@@ -26,4 +27,5 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	GravityRules.tick(state, events)
 	HeroRules.tick(state, input, events)
 	HeroRules.update_hold(state, events)
+	SnakeRules.tick(state, events)
 	return events
