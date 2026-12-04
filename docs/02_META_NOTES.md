@@ -14,7 +14,7 @@ Where this file and Plan B differ, this file wins.
 | Rotation turns a **square chamber** inside the level, not the whole room | `rotation_warning/started/finished` signals are unchanged. For the follower: until A provides chamber info, on `rotation_finished` just snap the follower next to `level.get_hero_cell()` (same as after undo) |
 | Fullscreen by default; `Display` autoload toggles with F11 | The pause menu can offer a "Fullscreen" option that calls `Display.toggle_fullscreen()`. Do not set window mode anywhere else |
 | Renderer is GL Compatibility | Shaders (glitch, palette swap, damaged original) must be canvas_item shaders that work in Compatibility; `hint_screen_texture` is supported there |
-| Texture filter is **Linear** by default | Set `texture_filter = NEAREST` on pixel-art nodes only (the pixel original, the retro ending image, the pixel font labels) |
+| Texture filter is **Nearest** by default (changed at Sync 1, 2026-12-04; camera zoom is 1.5×) | Pixel art stays crisp everywhere. Set `texture_filter = LINEAR` only on smooth art that looks jagged (large UI pictures, photos) |
 
 Everything else in Plan B (Payten flow, backend, shop, SaveData, Skins, story, endings, audio) is unchanged.
 
