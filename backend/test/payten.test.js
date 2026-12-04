@@ -128,6 +128,9 @@ test("evaluateQuery", () => {
   const declined = evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, pgTranReturnCode: "05", transactionStatus: "DC" }] }, o);
   assert.equal(declined.failed, true);
   assert.match(declined.reason, /declined/);
+  const inProgress = evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, pgTranReturnCode: "", transactionStatus: "IP" }] }, o);
+  assert.equal(inProgress.paid, false);
+  assert.equal(inProgress.failed, false, "IP = in progress, not a decline");
   assert.match(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, amount: 1 }] }, o).reason, /mismatch/);
   assert.equal(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, currency: "EUR" }] }, o).failed, true);
   assert.equal(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, merchantPaymentId: "SF2" }] }, o).failed, false);

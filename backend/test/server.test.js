@@ -23,6 +23,7 @@ function fakePayten() {
     },
     async queryTransaction(orderId) {
       fake.queries++;
+      if (fake.delay) await new Promise((r) => setTimeout(r, fake.delay));
       return { responseCode: "00", merchantPaymentId: orderId, transactionList: fake.txs[orderId] ?? [] };
     },
   };
@@ -163,6 +164,67 @@ test("declined return marks the order FAILED with Payten's message", async () =>
       skinId: "neon",
       message: "Declined",
     });
+  });
+});
+
+test("return URL and poll arriving together share one Payten check", async () => {
+  await withServer(async ({ api, form, payten }) => {
+    const { orderId } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "gold" })).json;
+    payten.txs[orderId] = [approvedTx(orderId)];
+    payten.delay = 100; // keep the first check running while the second request arrives
+    const before = payten.queries;
+    const [ret, st] = await Promise.all([
+      form("/api/payment/return", { merchantPaymentId: orderId, responseCode: "00" }),
+      api("GET", `/api/purchase/${orderId}`),
+    ]);
+    assert.match(ret.text, /Payment successful/);
+    assert.equal(st.json.status, "PAID");
+    assert.equal(payten.queries - before, 1);
+  });
+});
+
+test("a sale still in progress (status IP) keeps the order PENDING, then PAID", async () => {
+  await withServer(async ({ api, payten, clock }) => {
+    const { orderId } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "gold" })).json;
+    payten.txs[orderId] = [approvedTx(orderId, 199, { pgTranReturnCode: "", transactionStatus: "IP" })];
+    assert.equal((await api("GET", `/api/purchase/${orderId}`)).json.status, "PENDING");
+    payten.txs[orderId] = [approvedTx(orderId)];
+    clock.t += 5000;
+    assert.equal((await api("GET", `/api/purchase/${orderId}`)).json.status, "PAID");
+  });
+});
+
+test("a late approval after FAILED still unlocks the skin (return URL and polling)", async () => {
+  await withServer(async ({ api, form, payten, clock }) => {
+    // declined first, then the player retries on the payment page and it is approved
+    const a = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "gold" })).json.orderId;
+    payten.txs[a] = [approvedTx(a, 199, { pgTranReturnCode: "05", transactionStatus: "DC" })];
+    assert.equal((await api("GET", `/api/purchase/${a}`)).json.status, "FAILED");
+    payten.txs[a] = [approvedTx(a)];
+    const ret = await form("/api/payment/return", { merchantPaymentId: a, responseCode: "00" });
+    assert.match(ret.text, /Payment successful/);
+    assert.deepEqual((await api("GET", "/api/entitlements/p1")).json.skins, ["default", "gold"]);
+
+    const b = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "neon" })).json.orderId;
+    payten.txs[b] = [approvedTx(b, 149, { pgTranReturnCode: "05", transactionStatus: "DC" })];
+    clock.t += 5000;
+    assert.equal((await api("GET", `/api/purchase/${b}`)).json.status, "FAILED");
+    const before = payten.queries;
+    await api("GET", `/api/purchase/${b}`);
+    assert.equal(payten.queries, before, "re-checks of FAILED orders are throttled too");
+    payten.txs[b] = [approvedTx(b, 149)];
+    clock.t += 5000;
+    assert.equal((await api("GET", `/api/purchase/${b}`)).json.status, "PAID");
+
+    // after expiry a FAILED order is final
+    const c = (await api("POST", "/api/purchase", { playerId: "p2", skinId: "gold" })).json.orderId;
+    clock.t += 66 * 60 * 1000;
+    assert.equal((await api("GET", `/api/purchase/${c}`)).json.status, "FAILED");
+    payten.txs[c] = [approvedTx(c)];
+    clock.t += 5000;
+    const q = payten.queries;
+    assert.equal((await api("GET", `/api/purchase/${c}`)).json.status, "FAILED");
+    assert.equal(payten.queries, q, "expired orders are not queried any more");
   });
 });
 

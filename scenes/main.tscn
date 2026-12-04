@@ -1,3 +1,23 @@
-[gd_scene format=3 uid="uid://culgmerukf50l"]
+[gd_scene load_steps=2 format=3 uid="uid://culgmerukf50l"]
 
-[node name="Main" type="Node" unique_id=1287882207]
+[ext_resource type="Script" path="res://scripts/ui/main_flow.gd" id="1_main"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1_main")
+
+[node name="Preview" type="Node2D" parent="."]
+
+[node name="Hero" type="AnimatedSprite2D" parent="Preview"]
+texture_filter = 1
+scale = Vector2(4, 4)
+
+[node name="Overlays" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 10
+
+[node name="ShopButton" type="Button" parent="Overlays"]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 184.0
+offset_bottom = 68.0
+text = "Shop"

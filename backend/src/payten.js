@@ -131,8 +131,11 @@ export function evaluateQuery(json, order) {
   );
   if (tran) return { paid: true, tran };
   if (sales.length === 0) return { paid: false, failed: false, reason: "no transaction yet" };
-  // There is a sale for this order, but none is an approved one with the right amount: final failure.
   const last = sales[sales.length - 1];
+  // "IP" = in progress: the bank has not answered yet (seen live, ~7 s window). Keep waiting.
+  const inProgress = last.transactionStatus === "IP" || !last.pgTranReturnCode;
+  if (inProgress) return { paid: false, failed: false, reason: `in progress (${last.transactionStatus ?? "?"})` };
+  // There is a finished sale for this order, but none is an approved one with the right amount.
   const approved = last.pgTranReturnCode === "00" && last.transactionStatus === "AP";
   return {
     paid: false,

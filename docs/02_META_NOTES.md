@@ -27,8 +27,8 @@ blocked account), so they come first, exactly as Plan B says.
 | --- | --- | --- | --- | --- |
 | B1 | Backend skeleton + first SESSIONTOKEN | Test-card payment succeeds and shows on the Payten portal | No | **done** 2026-12-04 |
 | B2 | Return URL, orders, entitlements | curl + browser round trip unlocks a skin in `/api/entitlements` | No | **done** 2026-12-04 |
-| B3 | Godot: SaveData, Skins (real), ShopService, shop screen | Buy in game → browser → test card → skin unlocks in game | No (Skins API contract only) | next |
-| B4 | main.tscn flow, title, pause, HUD, transitions, Audio, Texts | Title → room1 → completion → ending works with A's level | LevelAPI (A's M2 stub, real data from M4) | |
+| B3 | Godot: SaveData, Skins (real), ShopService, shop screen | Buy in game → browser → test card → skin unlocks in game | No (Skins API contract only) | **done** 2026-12-04 |
+| B4 | main.tscn flow, title, pause, HUD, transitions, Audio, Texts | Title → room1 → completion → ending works with A's level | LevelAPI (A's M2 stub, real data from M4) | next |
 | B5 | Story: intro, wall-message panel, follower original, ending choice, credits | Full flow title → credits | Signals from A's M4–M9 | |
 | B6 | FX: glitch, particles, diamond fly-to-HUD, block glow; payment error cases | Payment checklist (Plan B §2 Block 6) passes | Signals from A | |
 | B7 | Polish, demo script, backup video | Demo rehearsed 3× | — | |
@@ -63,6 +63,10 @@ blocked account), so they come first, exactly as Plan B says.
   `transactionStatus` (`AP` = approved), `transactionType`, `amount` (number), `currency`, `pgTranId`, and
   `bankResponseExtras` as an **object** here. An unknown order also returns `responseCode=00`, with an empty
   list, so B2 checks the list itself.
+- **`transactionStatus: "IP"` = in progress**, with an empty `pgTranReturnCode`. It lasts ~7 s, from when the
+  card is submitted until the bank answers. It is **not** a decline: keep waiting. A FAILED order is re-checked
+  until it expires (65 min), so a late approval (for example after a retry on the payment page) always
+  delivers the skin.
 
 ## 3. What A delivers to B, and when
 

@@ -31,9 +31,32 @@ export function createApp({
 
   const publicOrder = (o) => ({ orderId: o.id, status: o.status, skinId: o.skinId, message: o.message ?? "" });
 
-  /** Asks Payten about a PENDING order and moves it to PAID / FAILED. `hint` = fields from the browser return. */
+  // A FAILED order is checked again until it expires: if Payten later shows an approved sale
+  // (e.g. the player retried on the payment page), money was taken and the skin must be delivered.
+  function canVerify(order) {
+    if (order.status === "PENDING") return true;
+    return order.status === "FAILED" && order.sessionStarted !== false && now() - Date.parse(order.createdAt) <= EXPIRE_MS;
+  }
+
+  // One Payten check per order at a time: the browser return and the game's poll often arrive together.
+  const inFlight = new Map();
+
+  /** Asks Payten about an order and moves it to PAID / FAILED. `hint` = fields from the browser return. */
   async function verifyOrder(order, hint = null) {
-    if (order.status !== "PENDING") return order;
+    const running = inFlight.get(order.id);
+    if (running) {
+      order = await running;
+      // the shared check had no browser hint: a declined return still needs its own look
+      if (!hint || order.status !== "PENDING") return order;
+    }
+    const job = checkOrder(order, hint).finally(() => inFlight.delete(order.id));
+    inFlight.set(order.id, job);
+    return job;
+  }
+
+  async function checkOrder(order, hint) {
+    if (!canVerify(order)) return order;
+    const wasFailed = order.status === "FAILED";
     let ev;
     try {
       ev = paytenLib.evaluateQuery(await payten.queryTransaction(order.id, cfg), order);
@@ -44,7 +67,8 @@ export function createApp({
     if (ev.paid) {
       const extras = paytenLib.parseBankExtras(ev.tran.bankResponseExtras);
       store.addSkin(order.playerId, order.skinId);
-      console.log(`[verify] ${order.id} PAID pgTranId=${ev.tran.pgTranId} -> ${order.playerId} gets ${order.skinId}`);
+      const late = wasFailed ? " (late approval, was FAILED)" : "";
+      console.log(`[verify] ${order.id} PAID pgTranId=${ev.tran.pgTranId} -> ${order.playerId} gets ${order.skinId}${late}`);
       return store.updateOrder(order.id, {
         status: "PAID",
         message: "",
@@ -53,6 +77,7 @@ export function createApp({
         lastCheckedAt: now(),
       });
     }
+    if (wasFailed) return store.updateOrder(order.id, { lastCheckedAt: now() });
     const hintDeclined = hint && hint.responseCode && hint.responseCode !== "00";
     const expired = now() - Date.parse(order.createdAt) > EXPIRE_MS;
     if (ev.failed || hintDeclined || expired) {
@@ -98,7 +123,7 @@ export function createApp({
       res.json({ orderId: order.id, paymentUrl });
     } catch (err) {
       console.error(`[purchase] ${order.id} session failed: ${err.message}`);
-      store.updateOrder(order.id, { status: "FAILED", message: "Could not start payment" });
+      store.updateOrder(order.id, { status: "FAILED", message: "Could not start payment", sessionStarted: false });
       res.status(502).json({ error: "payment_unavailable" });
     }
   });
@@ -135,7 +160,7 @@ export function createApp({
   app.get("/api/purchase/:orderId", async (req, res) => {
     let order = store.getOrder(req.params.orderId);
     if (!order) return res.status(404).json({ error: "unknown_order" });
-    if (order.status === "PENDING" && now() - (order.lastCheckedAt ?? 0) >= RECHECK_MS) {
+    if (canVerify(order) && now() - (order.lastCheckedAt ?? 0) >= RECHECK_MS) {
       order = await verifyOrder(order);
     }
     res.json(publicOrder(order));
