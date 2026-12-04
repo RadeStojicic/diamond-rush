@@ -181,7 +181,9 @@ func _make_card(skin_id: String, info: Dictionary) -> Control:
 	card.add_child(box)
 
 	var preview := TextureRect.new()
-	preview.texture = Skins.get_frames_for(skin_id).get_frame_texture(&"idle", 0)
+	var card_frames := Skins.get_frames_for(skin_id)
+	var card_anim := &"idle_front" if card_frames.has_animation(&"idle_front") else &"idle"   # facing the player
+	preview.texture = card_frames.get_frame_texture(card_anim, 0)
 	preview.material = Skins.get_material_for(skin_id)
 	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

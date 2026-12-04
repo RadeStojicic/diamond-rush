@@ -17,6 +17,16 @@ One picture per frame, numbered from 0 (or 1). A `hero_` prefix is fine too
 | `hold` | `hold_0.png`, … | holding a boulder above his head |
 | `win` | `win_0.png`, … | celebrating at the end (plays once) |
 
+Also accepted (what the designers already use):
+
+| Files | Used as |
+| --- | --- |
+| `hero_idle_front.png` | `idle` |
+| `hero_idle_back.png` | `idle_back` (standing after moving up, once A plays it) |
+| `hero_up_1…4.png` | `climb` and `climb_up` (moving up, back view) |
+| `hero_down_1…4.png` | `climb_down` (moving down, front view, once A plays it) |
+| `hero_side_1….png` | `walk` |
+
 Or one strip per action: `walk.png` with all frames side by side, each frame as wide as the
 picture is tall.
 
@@ -24,8 +34,9 @@ picture is tall.
 
 - Hero **faces right** (the game flips him for left).
 - **Transparent** PNG (or WebP).
-- All frames the same size. Every frame is fitted to one tile: **48 px high**.
-  Draw at 48, or at 96 / 144 / 192 px for pixel art (exact multiples stay crisp).
+- All frames the same size. Every frame is **drawn one tile high (48 world px)**, but all
+  pixels are kept: 96 px pictures (recommended) look sharper with the 1.5× camera zoom.
+  Pictures above 192 px are shrunk.
 - Missing actions use the first `idle` picture until you add them.
 - Animations play at 8 frames per second.
 
