@@ -24,6 +24,9 @@ const DEFAULT_THEME := "jungle"
 ## Ticks the hero spends turning in place before it can walk (Plan A: 3).
 const HERO_TURN_TICKS := 3
 
+## Ticks an object wobbles before it rolls off a round object (Plan A: 3-4).
+const ROLL_WOBBLE_TICKS := 4
+
 ## Side length of the ice block (always 2×2, contract 7.5).
 const ICE_SIZE := 2
 

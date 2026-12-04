@@ -11,6 +11,8 @@ extends RefCounted
 ## - An object that is already falling and reaches the hero: a boulder crushes the hero,
 ##   a diamond is collected.
 ## - When a fall ends on something: object_landed.
+## - Rolling (Plan A 3.1): an object resting on a resting boulder/diamond rolls left first, then
+##   right, after a short wobble. Never off walls, vines, snakes, ice or the hero.
 
 const C := preload("res://scripts/autoload/consts.gd")
 
@@ -64,12 +66,54 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 		obj.dir = SimTypes.DOWN
 		obj.progress = C.STEP_TICKS
 		obj.fall_count += 1
+		obj.wobble = 0
+		obj.roll_dir = 0
 		obj.moved_this_tick = true
 		return
 
 	if obj.fall_count > 0:
 		obj.fall_count = 0
 		events.append({ "type": "object_landed", "cell": obj.cell, "kind": obj.kind })
+
+	_update_roll(state, obj)
+
+
+## Resting on a resting round object: wobble ROLL_WOBBLE_TICKS, then roll to the side (left first).
+## The wobble restarts if the chosen side changes and stops if no side is free any more.
+static func _update_roll(state: SimState, obj: SimObject) -> void:
+	var side := roll_side(state, obj)
+	if side == 0:
+		obj.wobble = 0
+		obj.roll_dir = 0
+		return
+	if obj.roll_dir != side:
+		obj.roll_dir = side
+		obj.wobble = SimTypes.ROLL_WOBBLE_TICKS
+		return
+	obj.wobble -= 1
+	if obj.wobble > 0:
+		return
+	var dir := Vector2i(side, 0)
+	state.move_object(obj, obj.cell + dir)
+	obj.dir = dir
+	obj.progress = C.STEP_TICKS
+	obj.fall_count = 1  # moving: if the hero steps under it, it crushes like a falling object
+	obj.roll_dir = 0
+	obj.moved_this_tick = true
+
+
+## -1 / 1 if the object can roll left / right off what it rests on, 0 if not.
+## Only off a boulder or diamond that is itself at rest; the side cell and the cell diagonally
+## below it must both be open (no hero in either).
+static func roll_side(state: SimState, obj: SimObject) -> int:
+	var support := state.object_at(obj.cell + SimTypes.DOWN)
+	if support == null or not is_heavy(support.kind) or support.progress > 0:
+		return 0
+	for side: int in [-1, 1]:
+		var side_cell := obj.cell + Vector2i(side, 0)
+		if is_open(state, side_cell) and is_open(state, side_cell + SimTypes.DOWN):
+			return side
+	return 0
 
 
 static func _bottom_up_left_to_right(a: SimObject, b: SimObject) -> bool:

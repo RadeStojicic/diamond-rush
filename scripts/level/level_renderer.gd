@@ -6,6 +6,7 @@ extends Node2D
 
 const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
+const WOBBLE_PX := 3.0
 
 @onready var _background: ColorRect = $Background
 @onready var _floors: TileMapLayer = $Floors
@@ -152,6 +153,9 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			_objects.add_child(sprite)
 			_sprites[obj.id] = sprite
 		sprite.position = slide_position(obj.cell, obj.dir, obj.progress, alpha)
+		if obj.wobble > 0:
+			# Shake sideways once per tick so the player sees the roll coming.
+			sprite.position.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
 
 
 func _sync_hero(state: SimState, alpha: float) -> void:
