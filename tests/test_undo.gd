@@ -124,23 +124,37 @@ func test_restart_clears_the_stack() -> void:
 	_free(level)
 
 
-func test_death_rewinds_three_moves() -> void:
+func test_crushed_death_restarts_the_room() -> void:
 	var level := _make(CORRIDOR)
+	var start: Vector2i = level._initial.hero.cell  # the room as loaded (the helper swaps the map in)
 	_steps(level, R, 6)  # ends at (7,2) in the vines under the boulder
 	assert_eq(level.get_hero_cell(), Vector2i(7, 2), "under the boulder")
 	_hold(level, Vector2i.ZERO, Consts.HOLD_TICKS + 2)
 	assert_true(level.state.hero_dead, "crushed after holding")
+	level._process(Consts.DEATH_FX_TIME + 0.01)
+	assert_true(not level.state.hero_dead, "alive")
+	assert_eq(level.get_hero_cell(), start, "back at the start of the room")
+	assert_eq(level.get_undo_depth(), 0, "a fresh room")
+	assert_eq(level.lives, SimTypes.LIVES - 1, "one life lost")
+	_free(level)
+
+
+func test_snake_death_rewinds_three_moves() -> void:
+	var level := _make(CORRIDOR)
+	_steps(level, R, 5)
+	var events: Array[Dictionary] = []
+	HeroRules.kill_hero(level.state, "snake", events)
+	level._emit(events)
 	var got: Array[Vector2i] = []
 	var on_rewound := func(cell: Vector2i) -> void: got.append(cell)
 	EventBus.rewound.connect(on_rewound)
 	level._process(Consts.DEATH_FX_TIME + 0.01)
 	EventBus.rewound.disconnect(on_rewound)
 	assert_true(not level.state.hero_dead, "alive")
-	assert_eq(level.get_hero_cell(), Vector2i(4, 2), "state from before the 4th step (3 moves back)")
-	assert_eq(got, [Vector2i(4, 2)] as Array[Vector2i], "rewound")
-	assert_eq(level.get_undo_depth(), 3, "the 3 rewound snapshots are used up")
+	assert_eq(level.get_hero_cell(), Vector2i(3, 2), "state from before the 3rd step (3 moves back)")
+	assert_eq(got, [Vector2i(3, 2)] as Array[Vector2i], "rewound")
+	assert_eq(level.get_undo_depth(), 2, "the 3 rewound snapshots are used up")
 	_free(level)
-
 
 func test_death_with_fewer_than_three_moves_goes_to_the_oldest() -> void:
 	var level := _make("###\n#O#\n#-#\n#P#\n###")

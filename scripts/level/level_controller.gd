@@ -337,10 +337,14 @@ static func _level_file_exists(id: String) -> bool:
 
 func _advance(delta: float) -> void:
 	if state.hero_dead:
-		# Frozen for DEATH_FX_TIME so Developer B can play the glitch, then rewind.
+		# Frozen for DEATH_FX_TIME so the death animation plays to the end, then rewind; a boulder
+		# death (falling on him or the 2 s hold running out) restarts the room instead.
 		_death_timer -= delta
 		if _death_timer <= 0.0:
-			_rewind_after_death()
+			if state.death_cause == "crushed" and lives > 0:
+				restart_room()
+			else:
+				_rewind_after_death()
 		return
 	if _rot_phase != RotPhase.NONE:
 		_advance_rotation(delta)

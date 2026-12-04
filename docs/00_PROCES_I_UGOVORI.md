@@ -149,8 +149,8 @@ const PUSH_CHARGE_TICKS := 7  # upiranje pre prvog guranja (~350 ms)
 const HOLD_TICKS := 40        # junak drži kamen iznad glave 2 s, pa biva zgnječen
 const ROT_WARN_TIME := 0.5    # sjaj bloka pre okretanja (s)
 const ROT_TIME := 0.35        # trajanje animacije okretanja (s)
-const DEATH_FX_TIME := 0.6    # koliko sim čeka posle smrti da B pusti glitch
-const DEATH_REWIND_MOVES := 3 # posle smrti vraćamo 3 poteza
+const DEATH_FX_TIME := 1.2    # koliko sim čeka posle smrti (animacija die / glitch do kraja)
+const DEATH_REWIND_MOVES := 3 # posle smrti vraćamo 3 poteza; smrt od kamena (crushed) = restart sobe
 const ROOMS := ["room1", "room2", "room3"]
 ```
 

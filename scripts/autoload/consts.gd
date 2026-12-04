@@ -11,6 +11,6 @@ const PUSH_CHARGE_TICKS := 7  # push charge before the first push (~350 ms)
 const HOLD_TICKS := 40        # hero holds a boulder overhead for 2 s, then gets crushed
 const ROT_WARN_TIME := 0.5    # rotation-block glow before rotating (s)
 const ROT_TIME := 0.35        # rotation animation duration (s)
-const DEATH_FX_TIME := 0.6    # how long the sim waits after death so B can play the glitch
+const DEATH_FX_TIME := 1.2    # how long the sim waits after death so B can play the glitch
 const DEATH_REWIND_MOVES := 3 # after death we rewind 3 moves
 const ROOMS := ["room1", "room2", "room3"]

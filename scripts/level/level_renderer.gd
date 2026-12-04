@@ -12,7 +12,7 @@ extends Node2D
 const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
 const WOBBLE_PX := 3.0
-const PUSH_LEAN_PX := 5.0
+const PUSH_LEAN_PX := 0.0  # B's push frames already lean into the boulder
 const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
 ## The big diamond is one cell in the sim but drawn 2x2 cells large, centred, resting on its cell.
@@ -23,6 +23,11 @@ const SQUASHED_TIME := 1.5
 const GATE_FLASH := Color(2, 2, 2)
 const GATE_FLASH_TIME := 0.4
 const REVEAL_TIME := 0.45
+## A held (or crushing) boulder sinks this many level pixels into the hero's picture: his raised
+## fists, drawn in front, wrap its underside (the art edges are soft, so a few px are not enough).
+const GRIP_PX := 10.0
+## Alpha above which a pixel counts as visible when pictures are put edge to edge.
+const VISIBLE_ALPHA := 0.5
 ## Snakes are drawn clearly longer than a cell (almost two cells wide, a bit taller), the tail
 ## trailing into the cell behind, the head at the front of their own cell.
 const SNAKE_LENGTH := Vector2(1.8, 1.25)
@@ -73,6 +78,8 @@ var _friend: FriendView = null
 var _overlay: Node2D = null
 var _gate_hint: Label = null
 var _last_state: SimState = null
+## Opaque part of each picture (texture -> used rect), to put pictures edge to edge.
+var _used_rects: Dictionary[Texture2D, Rect2] = {}
 
 
 func _ready() -> void:
@@ -136,6 +143,7 @@ func draw(state: SimState, alpha: float) -> void:
 	_water.sync(state)
 	_friend.sync(state, alpha)
 	_sync_hero(state, alpha)
+	_rest_on_hero(state)
 	if not state.hero_dead and WaterRules.rows_left(state) == 1:
 		_hero.modulate = _hero.modulate * WATER_WARN_TINT
 
@@ -738,10 +746,13 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	_hero.position = _hero_position + offset
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
+	var crushed := state.hero_dead and state.death_cause == "crushed"
 	if not animation_locked:
-		_play_hero(hero_animation(hero))
-	# Placeholder death feedback until Developer B's glitch effect plays on hero_died.
-	if state.hero_dead:
+		_play_hero(&"die" if crushed else hero_animation(hero))
+	# Crushed: B's die animation, untinted. Other deaths: placeholder red until B's glitch effect.
+	if crushed:
+		_hero.modulate = Color.WHITE
+	elif state.hero_dead:
 		_hero.modulate = DEAD_TINT
 	elif danger > 0.0:
 		# Pulses faster and redder as the 2 s under a boulder run out.
@@ -749,6 +760,54 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.modulate = Color.WHITE.lerp(DEAD_TINT, danger * pulse)
 	else:
 		_hero.modulate = Color.WHITE
+
+
+## The boulder over a hero who holds it up (or is being crushed by it) rests on his picture: its
+## visible bottom on the hero's visible top, so it sits in his raised hands, shakes with him and
+## sinks with him frame by frame while the die animation squashes him. Drawing only: in the sim
+## the boulder stays in the cell above.
+func _rest_on_hero(state: SimState) -> void:
+	var hero := state.hero
+	var crushed := state.hero_dead and state.death_cause == "crushed"
+	if hero.hold_ticks <= 0 and not crushed:
+		return
+	var obj := state.object_at(hero.cell + Vector2i.UP)
+	if obj == null or obj.kind == SimTypes.Kind.SNAKE or not _sprites.has(obj.id):
+		return
+	var stone := _sprites[obj.id]
+	var frame := _hero.sprite_frames.get_frame_texture(_hero.animation, _hero.frame) if _hero.sprite_frames != null else null
+	if frame == null or stone.texture == null:
+		return
+	var hero_origin := -frame.get_size() * 0.5 if _hero.centered else Vector2.ZERO
+	var hero_top := _hero.position.y + (_hero.offset.y + hero_origin.y + _used_rect(frame).position.y) * _hero.scale.y
+	var stone_bottom := (-stone.texture.get_size().y * 0.5 + _used_rect(stone.texture).end.y) * stone.scale.y
+	stone.position.y = maxf(stone.position.y, hero_top - stone_bottom + GRIP_PX)  # only ever lower
+	stone.position.x += _hero.position.x - _hero_position.x  # the hold shake
+
+
+## Visible rows of a picture (x spans the whole width), in texture units: a 96 px image shown as a
+## 48 px texture gives half the pixel numbers.
+func _used_rect(texture: Texture2D) -> Rect2:
+	if not _used_rects.has(texture):
+		var image := texture.get_image()
+		if image == null or image.is_empty():
+			_used_rects[texture] = Rect2(Vector2.ZERO, texture.get_size())
+		else:
+			# Rows with clearly visible pixels only: faint shadow / anti-alias pixels do not count.
+			if image.is_compressed():
+				image = image.duplicate()
+				image.decompress()
+			var top := image.get_height()
+			var bottom := 0
+			for y in image.get_height():
+				for x in image.get_width():
+					if image.get_pixel(x, y).a > VISIBLE_ALPHA:
+						top = mini(top, y)
+						bottom = y + 1
+						break
+			var k := texture.get_size() / Vector2(image.get_size())
+			_used_rects[texture] = Rect2(0.0, top * k.y, texture.get_size().x, maxf(bottom - top, 0) * k.y)
+	return _used_rects[texture]
 
 
 ## 0 = safe .. 1 = about to be crushed by the boulder the hero is holding up.
