@@ -1,0 +1,13 @@
+# Godot cache and exports
+.godot/
+*.tmp
+export/
+
+# Backend (Developer B)
+backend/node_modules/
+backend/.env
+backend/data/*.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
