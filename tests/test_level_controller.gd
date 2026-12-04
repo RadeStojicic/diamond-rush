@@ -125,3 +125,27 @@ func test_slide_position_interpolates_toward_the_new_cell() -> void:
 	assert_eq(LevelRenderer.slide_position(cell, Vector2i.DOWN, Consts.STEP_TICKS, 0.0), Vector2(5, 4) * t, "step just started")
 	assert_eq(LevelRenderer.slide_position(cell, Vector2i.DOWN, 2, 0.0), Vector2(5, 4.5) * t, "half way")
 	assert_eq(LevelRenderer.slide_position(cell, Vector2i.RIGHT, 1, 0.5), Vector2(5 - 0.125, 5) * t, "alpha inside the tick")
+
+
+func test_sim_events_become_eventbus_signals() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	var start := level.get_hero_cell()
+	var moved: Array[Vector2i] = []
+	var on_moved := func(from: Vector2i, to: Vector2i) -> void: moved.append_array([from, to])
+	EventBus.hero_moved.connect(on_moved)
+	level.state.hero.facing = Vector2i.RIGHT
+	level.run_tick(SimInput.new(Vector2i.RIGHT, Vector2i.RIGHT))
+	EventBus.hero_moved.disconnect(on_moved)
+	assert_eq(moved, [start, start + Vector2i.RIGHT] as Array[Vector2i], "hero_moved(from, to)")
+	_free_level(level)
+
+
+func test_hero_animation_follows_movement() -> void:
+	var hero := SimHero.new()
+	assert_eq(LevelRenderer.hero_animation(hero), &"idle", "idle")
+	hero.progress = 2
+	hero.dir = Vector2i.LEFT
+	assert_eq(LevelRenderer.hero_animation(hero), &"walk", "horizontal")
+	hero.dir = Vector2i.UP
+	assert_eq(LevelRenderer.hero_animation(hero), &"climb", "vertical")

@@ -21,6 +21,9 @@ const DIRS: Array[Vector2i] = [UP, DOWN, LEFT, RIGHT]
 const THEMES: Array[String] = ["jungle", "ice", "memory"]
 const DEFAULT_THEME := "jungle"
 
+## Ticks the hero spends turning in place before it can walk (Plan A: 3).
+const HERO_TURN_TICKS := 3
+
 ## Side length of the ice block (always 2×2, contract 7.5).
 const ICE_SIZE := 2
 

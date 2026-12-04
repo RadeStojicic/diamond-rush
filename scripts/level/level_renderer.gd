@@ -20,6 +20,9 @@ var _drawn_exit_open := false
 var _level_size := Vector2.ZERO
 var _hero_position := Vector2.ZERO
 
+## While true the hero animation is left alone (Developer B plays e.g. "win" with input disabled).
+var animation_locked := false
+
 
 func _ready() -> void:
 	_terrain.tile_set = _make_tile_set(PlaceholderArt.terrain_atlas(), PlaceholderArt.TERRAIN_TILE_COUNT)
@@ -156,6 +159,20 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	_hero.position = _hero_position
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
+	if not animation_locked:
+		_play_hero(hero_animation(hero))
+
+
+## Animation name for the hero state (contract 7.3 names).
+static func hero_animation(hero: SimHero) -> StringName:
+	if hero.progress > 0:
+		return &"climb" if hero.dir.y != 0 else &"walk"
+	return &"idle"
+
+
+func _play_hero(anim: StringName) -> void:
+	if _hero.animation != anim and _hero.sprite_frames.has_animation(anim):
+		_hero.play(anim)
 
 
 func _apply_skin() -> void:

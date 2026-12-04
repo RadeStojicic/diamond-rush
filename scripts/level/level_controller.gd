@@ -1,7 +1,8 @@
 class_name LevelController
 extends Node2D
 ## Root of level.tscn. Owns the SimState, offers the LevelAPI (contract 7.4) and is the only
-## place that emits EventBus signals for the core. The 20 Hz sim loop arrives with hero movement (M3).
+## place that emits EventBus signals for the core. Runs Sim.tick at Consts.TICK_HZ and draws the
+## state every frame, interpolated between ticks.
 ##
 ## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room.
 
@@ -11,6 +12,8 @@ extends Node2D
 @export var show_debug_hud := false
 
 const FLY_SPEED := 900.0  # px/s
+## After a long frame (loading, debugger break) at most this many ticks are caught up, the rest dropped.
+const MAX_TICKS_PER_FRAME := 5
 
 var state: SimState = null
 var room_id := ""
@@ -21,11 +24,13 @@ var _initial: SimState = null
 var _undo_stack: Array[SimState] = []
 var _input_enabled := true
 var _anim_locked := false
-## The hero cannot move before M3, so the debug camera flies by default.
-var _fly_mode := true
+## Debug camera fly mode (F2): the hero gets no input while the camera flies.
+var _fly_mode := false
 var _fly_point := Vector2.ZERO
 var _grid_visible := false
 var _pending_room := ""
+var _tick_acc := 0.0
+var _input := InputReader.new()
 
 @onready var _world: LevelRenderer = $World
 @onready var _camera: CameraRig = $CameraRig
@@ -47,7 +52,9 @@ func _process(delta: float) -> void:
 	if _fly_mode:
 		var v := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
 		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size())
-	_world.draw(state, 0.0)
+	_advance(delta)
+	_world.animation_locked = _anim_locked
+	_world.draw(state, _tick_acc / Consts.TICK)
 	_camera.follow_exact = _fly_mode
 	_camera.target = _fly_point if _fly_mode else _world.hero_position()
 	if _grid_visible:
@@ -57,6 +64,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _input.handle_event(event):
+		return  # not marked handled: UI that listens for the same keys still gets them
 	if not OS.is_debug_build():
 		return
 	if event.is_action_pressed(&"debug_overlay"):
@@ -93,6 +102,7 @@ func load_room(p_room_id: String) -> void:
 	_initial = result.state
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
+	_reset_timing()
 	_world.rebuild(state)
 	_camera.level_size = _world.level_size()
 	_snap_camera()
@@ -120,6 +130,7 @@ func get_hero_node() -> Node2D:
 ## Developer B turns player control off during intro/ending. Re-enabling also unlocks the animation.
 func set_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled
+	_input.clear()
 	if enabled:
 		_anim_locked = false
 
@@ -141,6 +152,7 @@ func restart_room() -> void:
 		return
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
+	_reset_timing()
 	_world.draw(state, 0.0)
 	_snap_camera()
 	EventBus.room_restarted.emit(state.hero.cell)
@@ -158,7 +170,52 @@ func play_hero_animation(anim: String) -> void:
 		_anim_locked = not _input_enabled
 
 
+## Runs exactly one simulation tick with the given input and emits its events.
+## Used by the frame loop; tests call it directly.
+func run_tick(input: SimInput) -> void:
+	_emit(Sim.tick(state, input))
+
+
 # ---- internals ----
+
+func _advance(delta: float) -> void:
+	_tick_acc += delta
+	var ticks := 0
+	while _tick_acc >= Consts.TICK:
+		_tick_acc -= Consts.TICK
+		ticks += 1
+		if ticks > MAX_TICKS_PER_FRAME:
+			_tick_acc = 0.0
+			break
+		run_tick(_read_input())
+
+
+func _read_input() -> SimInput:
+	_input.drop_released(Input.is_action_pressed)
+	var input := _input.read()
+	if not _input_enabled or _fly_mode:
+		return SimInput.new()
+	return input
+
+
+func _reset_timing() -> void:
+	_tick_acc = 0.0
+	_input.clear()
+
+
+## Sim events -> EventBus signals (names and parameters exactly as contract 7.2).
+func _emit(events: Array[Dictionary]) -> void:
+	for e in events:
+		match e["type"]:
+			"hero_moved":
+				EventBus.hero_moved.emit(e["from"], e["to"])
+			"hero_turned":
+				EventBus.hero_turned.emit(e["dir"])
+			"dirt_cut":
+				EventBus.dirt_cut.emit(e["cell"])
+			_:
+				push_warning("unhandled sim event: %s" % e)
+
 
 func _snap_camera() -> void:
 	_fly_point = _world.hero_position()
