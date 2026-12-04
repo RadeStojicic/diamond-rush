@@ -46,6 +46,8 @@ var _input := InputReader.new()
 var _death_timer := 0.0
 var _rot_phase := RotPhase.NONE
 var _rot_time := 0.0
+## Wall message Developer B is showing (message_nearby sent, message_left not yet), "" = none.
+var _shown_message := ""
 
 @onready var _world: LevelRenderer = $World
 @onready var _camera: CameraRig = $CameraRig
@@ -132,6 +134,7 @@ func load_room(p_room_id: String) -> void:
 	_camera.level_size = _world.level_size()
 	_snap_camera()
 	EventBus.room_loaded.emit(room_id)
+	_sync_message()
 
 
 func get_hero_cell() -> Vector2i:
@@ -181,6 +184,7 @@ func restart_room() -> void:
 	_world.draw(state, 0.0)
 	_snap_camera()
 	EventBus.room_restarted.emit(state.hero.cell)
+	_sync_message()
 
 
 func is_ice_intact() -> bool:
@@ -204,6 +208,7 @@ func run_tick(input: SimInput) -> void:
 	if before != null and events.any(_is_hero_step):
 		_push_undo(before)
 	_emit(events)
+	_sync_message()
 
 
 ## Z: back to the state before the last hero step (a turn in place is not a step).
@@ -290,6 +295,7 @@ func _advance_rotation(delta: float) -> void:
 	_rot_phase = RotPhase.NONE
 	_rot_time = 0.0
 	EventBus.rotation_finished.emit(clockwise)
+	_sync_message()
 
 
 func _read_input() -> SimInput:
@@ -330,6 +336,25 @@ func _restore(snapshot: SimState) -> void:
 	state.hero.buffered = Vector2i.ZERO
 	_reset_timing()
 	_world.draw(state, 0.0)
+	_sync_message()
+
+
+## Tells Developer B which wall message is next to the hero now (message_left, then message_nearby).
+func _sync_message() -> void:
+	var now := MessageRules.nearby(state) if state != null else ""
+	if now == _shown_message:
+		return
+	var old := _shown_message
+	_shown_message = now
+	if not old.is_empty():
+		EventBus.message_left.emit(old)
+	if not now.is_empty():
+		EventBus.message_nearby.emit(now)
+
+
+## Id of the wall message currently announced with message_nearby, "" = none.
+func get_shown_message() -> String:
+	return _shown_message
 
 
 func _may_step(input: SimInput) -> bool:
@@ -398,6 +423,8 @@ func _update_debug_label() -> void:
 	var status := "COMPLETED" if state.completed else ("exit OPEN" if state.exit_open else "exit closed")
 	if is_rotating():
 		status += "  ROTATING"
+	if not _shown_message.is_empty():
+		status += "  msg " + _shown_message
 	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F7 sandbox   F11 fullscreen" % [
 		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total, status,
 		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]
