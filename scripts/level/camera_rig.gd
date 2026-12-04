@@ -2,8 +2,10 @@ class_name CameraRig
 extends Camera2D
 ## Follows a target point (the drawn hero) with a dead zone, never shows outside the level
 ## and centres levels that are smaller than the view. Positions are in Level-local pixels.
-## The world is never scaled: one tile is always Consts.TILE logical pixels.
+## One tile is always Consts.TILE level pixels; the camera zoom then enlarges the world on screen.
 
+## Camera zoom (agreed with Developer B at Sync 1): 1.5 shows about 17x10 tiles on 16:9.
+@export var zoom_level := 1.5
 ## Part of the view (per axis) the target can move inside without the camera following.
 @export var dead_zone := Vector2(0.2, 0.2)
 
@@ -23,6 +25,7 @@ var _shake_duration := 0.0
 func _ready() -> void:
 	anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
 	position_smoothing_enabled = false
+	zoom = Vector2.ONE * zoom_level
 
 
 func _process(delta: float) -> void:
@@ -42,7 +45,7 @@ func snap_to_target() -> void:
 	position = _center.round()
 
 
-## Visible size in level pixels (1280×720 on 16:9; wider on ultrawide).
+## Visible size in level pixels (1280×720 / zoom on 16:9; wider on ultrawide).
 func view_size() -> Vector2:
 	return get_viewport_rect().size / zoom
 
