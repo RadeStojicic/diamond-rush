@@ -1,0 +1,174 @@
+class_name LevelController
+extends Node2D
+## Root of level.tscn. Owns the SimState, offers the LevelAPI (contract 7.4) and is the only
+## place that emits EventBus signals for the core. The 20 Hz sim loop arrives with hero movement (M3).
+##
+## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room.
+
+## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
+@export var autoload_room := ""
+## Show the debug info text (debug builds only). F1 toggles the cell-coordinate grid.
+@export var show_debug_hud := false
+
+const FLY_SPEED := 900.0  # px/s
+
+var state: SimState = null
+var room_id := ""
+## Last load error, "" if the last load_room() succeeded.
+var last_error := ""
+
+var _initial: SimState = null
+var _undo_stack: Array[SimState] = []
+var _input_enabled := true
+var _anim_locked := false
+## The hero cannot move before M3, so the debug camera flies by default.
+var _fly_mode := true
+var _fly_point := Vector2.ZERO
+var _grid_visible := false
+var _pending_room := ""
+
+@onready var _world: LevelRenderer = $World
+@onready var _camera: CameraRig = $CameraRig
+@onready var _debug_hud: CanvasLayer = $DebugHud
+@onready var _debug_label: Label = $DebugHud/Label
+
+
+func _ready() -> void:
+	_debug_hud.visible = show_debug_hud and OS.is_debug_build()
+	if not _pending_room.is_empty():
+		load_room(_pending_room)
+	elif not autoload_room.is_empty():
+		load_room(autoload_room)
+
+
+func _process(delta: float) -> void:
+	if state == null:
+		return
+	if _fly_mode:
+		var v := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size())
+	_world.draw(state, 0.0)
+	_camera.follow_exact = _fly_mode
+	_camera.target = _fly_point if _fly_mode else _world.hero_position()
+	if _grid_visible:
+		_world.set_debug_view(_camera.visible_rect())
+	if _debug_hud.visible:
+		_update_debug_label()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not OS.is_debug_build():
+		return
+	if event.is_action_pressed(&"debug_overlay"):
+		_grid_visible = not _grid_visible
+		_world.set_debug_visible(_grid_visible)
+	elif event.is_action_pressed(&"debug_reload"):
+		if not room_id.is_empty():
+			load_room(room_id)
+	elif event.is_action_pressed(&"debug_next_room"):
+		var i := Consts.ROOMS.find(room_id)
+		load_room(Consts.ROOMS[(i + 1) % Consts.ROOMS.size()])
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F2:
+		_fly_mode = not _fly_mode
+		_fly_point = _camera.position
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# ---- LevelAPI (contract 7.4) ----
+
+## Loads levels/<room_id>.txt (+ .json). On error keeps the current level and reports it.
+func load_room(p_room_id: String) -> void:
+	if not is_node_ready():
+		_pending_room = p_room_id
+		return
+	var result := LevelLoader.load_level(p_room_id)
+	if not result.ok():
+		last_error = result.error
+		push_error(result.error)
+		return
+	last_error = ""
+	room_id = p_room_id
+	_initial = result.state
+	state = _initial.duplicate_deep()
+	_undo_stack.clear()
+	_world.rebuild(state)
+	_camera.level_size = _world.level_size()
+	_snap_camera()
+	EventBus.room_loaded.emit(room_id)
+
+
+func get_hero_cell() -> Vector2i:
+	return state.hero.cell if state != null else Vector2i.ZERO
+
+
+## Centre of a cell in global coordinates (particles, HUD fly-to effects).
+func cell_to_global(cell: Vector2i) -> Vector2:
+	return _world.to_global((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE)
+
+
+## Node that holds the drawn level; Developer B can attach things that belong to the world here.
+func get_room_container() -> Node2D:
+	return _world
+
+
+func get_hero_node() -> Node2D:
+	return _world.hero_node()
+
+
+## Developer B turns player control off during intro/ending. Re-enabling also unlocks the animation.
+func set_input_enabled(enabled: bool) -> void:
+	_input_enabled = enabled
+	if enabled:
+		_anim_locked = false
+
+
+func is_input_enabled() -> bool:
+	return _input_enabled
+
+
+## (collected, total)
+func get_diamonds() -> Vector2i:
+	if state == null:
+		return Vector2i.ZERO
+	return Vector2i(state.diamonds_collected, state.diamonds_total)
+
+
+## Same as the R key: back to the state the level was loaded in.
+func restart_room() -> void:
+	if _initial == null:
+		return
+	state = _initial.duplicate_deep()
+	_undo_stack.clear()
+	_world.draw(state, 0.0)
+	_snap_camera()
+	EventBus.room_restarted.emit(state.hero.cell)
+
+
+func is_ice_intact() -> bool:
+	return state != null and state.count_objects(SimTypes.Kind.ICE) > 0
+
+
+## Plays a hero animation; while input is disabled the core will not replace it.
+func play_hero_animation(anim: String) -> void:
+	var hero := _world.hero_node()
+	if hero.sprite_frames.has_animation(anim):
+		hero.play(anim)
+		_anim_locked = not _input_enabled
+
+
+# ---- internals ----
+
+func _snap_camera() -> void:
+	_fly_point = _world.hero_position()
+	_camera.target = _fly_point
+	_camera.snap_to_target()
+	_fly_point = _camera.position
+
+
+func _update_debug_label() -> void:
+	var view := _camera.view_size()
+	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F11 fullscreen" % [
+		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total,
+		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]

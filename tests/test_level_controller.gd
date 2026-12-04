@@ -1,0 +1,127 @@
+extends TestCase
+## Instantiates level.tscn headless and checks the LevelAPI (contract 7.4) and the renderer.
+
+const LEVEL_SCENE := preload("res://scenes/level/level.tscn")
+
+
+func _make_level() -> LevelController:
+	var level: LevelController = LEVEL_SCENE.instantiate()
+	Engine.get_main_loop().root.add_child(level)
+	return level
+
+
+func _free_level(level: LevelController) -> void:
+	level.get_parent().remove_child(level)
+	level.free()
+
+
+func test_room1_file_is_valid() -> void:
+	var result := LevelLoader.load_level("room1")
+	assert_true(result.ok(), "room1 must load: " + result.error)
+	if result.ok():
+		assert_eq(result.state.theme, "jungle", "theme")
+		assert_true(result.state.width * Consts.TILE > 1280, "level wider than the screen (camera must scroll)")
+		assert_true(result.state.height * Consts.TILE > 720, "level taller than the screen")
+
+
+func test_level_api_after_load() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	var expected := LevelLoader.load_level("room1").state
+	assert_eq(level.last_error, "", "no load error")
+	assert_eq(level.get_hero_cell(), expected.hero.cell, "hero cell")
+	assert_eq(level.get_diamonds(), Vector2i(0, expected.diamonds_total), "diamonds")
+	assert_eq(level.cell_to_global(Vector2i(2, 3)), Vector2(2.5, 3.5) * Consts.TILE, "cell_to_global")
+	assert_eq(level.get_room_container(), level.get_node("World"), "room container")
+	assert_true(level.get_hero_node() is AnimatedSprite2D, "hero node")
+	assert_true(level.is_ice_intact(), "ice intact")
+	level.set_input_enabled(false)
+	assert_eq(level.is_input_enabled(), false, "input disabled")
+	level.play_hero_animation("win")
+	assert_eq(String((level.get_hero_node() as AnimatedSprite2D).animation), "win", "win animation")
+	_free_level(level)
+
+
+func test_load_room_emits_room_loaded() -> void:
+	var level := _make_level()
+	var got: Array[String] = []
+	var on_loaded := func(id: String) -> void: got.append(id)
+	EventBus.room_loaded.connect(on_loaded)
+	level.load_room("room1")
+	EventBus.room_loaded.disconnect(on_loaded)
+	assert_eq(got, ["room1"] as Array[String], "room_loaded")
+	_free_level(level)
+
+
+func test_load_room_three_times_leaves_no_stale_sprites() -> void:
+	var level := _make_level()
+	for i in 3:
+		level.load_room("room1")
+	var renderer: LevelRenderer = level.get_node("World")
+	assert_eq(renderer.object_sprite_count(), level.state.objects.size(), "one sprite per object")
+	assert_eq(level.get_node("World/Objects").get_child_count(), level.state.objects.size(), "no leftover nodes")
+	_free_level(level)
+
+
+func test_renderer_draws_terrain_floors_and_objects() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	var s := level.state
+	var renderer: LevelRenderer = level.get_node("World")
+	var terrain := renderer.terrain_layer()
+	assert_eq(terrain.get_cell_atlas_coords(Vector2i(0, 0)), Vector2i(PlaceholderArt.TerrainTile.WALL, 0), "wall tile")
+	for i in s.terrain.size():
+		var cell := s.cell_at(i)
+		var drawn := terrain.get_cell_source_id(cell) != -1
+		if drawn != (s.terrain[i] != SimTypes.Terrain.NONE):
+			assert_true(false, "terrain cell %s drawn=%s" % [cell, drawn])
+			break
+	for i in s.floors.size():
+		if s.floors[i] == SimTypes.Floor.EXIT:
+			assert_eq(renderer.floor_layer().get_cell_atlas_coords(s.cell_at(i)),
+				Vector2i(PlaceholderArt.FloorTile.EXIT_CLOSED, 0), "closed exit tile")
+
+	# Cutting a vine and opening the exit are picked up on the next draw.
+	var vine := s.cell_at(s.terrain.find(SimTypes.Terrain.DIRT))
+	s.set_terrain(vine, SimTypes.Terrain.NONE)
+	s.exit_open = true
+	renderer.draw(s, 0.0)
+	assert_eq(terrain.get_cell_source_id(vine), -1, "cut vine erased")
+	var exit_cell := s.cell_at(s.floors.find(SimTypes.Floor.EXIT))
+	assert_eq(renderer.floor_layer().get_cell_atlas_coords(exit_cell), Vector2i(PlaceholderArt.FloorTile.EXIT_OPEN, 0), "open exit tile")
+
+	# Object sprites follow the state; removed objects lose their sprite.
+	var boulder := s.objects.values()[0] as SimObject
+	var sprite := level.get_node("World/Objects/Obj%d" % boulder.id) as Sprite2D
+	assert_eq(sprite.position, Vector2(boulder.cell) * Consts.TILE, "sprite at its cell")
+	s.remove_object(boulder)
+	renderer.draw(s, 0.0)
+	assert_eq(renderer.object_sprite_count(), s.objects.size(), "sprite removed")
+	_free_level(level)
+
+
+func test_restart_room_restores_the_loaded_state() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	var start := level.get_hero_cell()
+	var count := level.state.objects.size()
+	level.state.hero.cell = Vector2i(1, 1)
+	level.state.remove_object(level.state.objects.values()[0])
+	var got: Array[Vector2i] = []
+	var on_restart := func(cell: Vector2i) -> void: got.append(cell)
+	EventBus.room_restarted.connect(on_restart)
+	level.restart_room()
+	EventBus.room_restarted.disconnect(on_restart)
+	assert_eq(level.get_hero_cell(), start, "hero back at start")
+	assert_eq(level.state.objects.size(), count, "objects back")
+	assert_eq(got, [start] as Array[Vector2i], "room_restarted")
+	_free_level(level)
+
+
+func test_slide_position_interpolates_toward_the_new_cell() -> void:
+	var cell := Vector2i(5, 5)
+	var t := float(Consts.TILE)
+	assert_eq(LevelRenderer.slide_position(cell, Vector2i.DOWN, 0, 0.0), Vector2(5, 5) * t, "at rest")
+	assert_eq(LevelRenderer.slide_position(cell, Vector2i.DOWN, Consts.STEP_TICKS, 0.0), Vector2(5, 4) * t, "step just started")
+	assert_eq(LevelRenderer.slide_position(cell, Vector2i.DOWN, 2, 0.0), Vector2(5, 4.5) * t, "half way")
+	assert_eq(LevelRenderer.slide_position(cell, Vector2i.RIGHT, 1, 0.5), Vector2(5 - 0.125, 5) * t, "alpha inside the tick")

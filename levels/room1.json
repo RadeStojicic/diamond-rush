@@ -1,0 +1,7 @@
+{
+  "theme": "jungle",
+  "messages": [
+    { "x": 5, "y": 31, "id": "r1_msg_cut" },
+    { "x": 29, "y": 28, "id": "r1_msg_block" }
+  ]
+}
