@@ -1,0 +1,19 @@
+{
+  "name": "diamond-rush-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Payment backend for Diamond Rush (Payten HPP, test environment)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "try-session": "node src/try-session.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3"
+  }
+}
