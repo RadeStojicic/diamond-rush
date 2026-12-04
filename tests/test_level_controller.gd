@@ -34,7 +34,11 @@ func test_level_api_after_load() -> void:
 	assert_eq(level.cell_to_global(Vector2i(2, 3)), Vector2(2.5, 3.5) * Consts.TILE, "cell_to_global")
 	assert_eq(level.get_room_container(), level.get_node("World"), "room container")
 	assert_true(level.get_hero_node() is AnimatedSprite2D, "hero node")
+	assert_eq(level.is_ice_intact(), expected.count_objects(SimTypes.Kind.ICE) > 0, "is_ice_intact matches the level")
+	level.state = LevelLoader.parse("ice", "#####\n#PII#\n#-II#\n#####").state
 	assert_true(level.is_ice_intact(), "ice intact")
+	level.state.remove_object(level.state.object_at(Vector2i(2, 1)))
+	assert_true(not level.is_ice_intact(), "ice gone")
 	level.set_input_enabled(false)
 	assert_eq(level.is_input_enabled(), false, "input disabled")
 	level.play_hero_animation("win")
