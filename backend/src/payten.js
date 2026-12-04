@@ -85,6 +85,64 @@ export class PaytenError extends Error {
   }
 }
 
+/**
+ * bankResponseExtras arrives as an object (QUERYTRANSACTION) or a URL-encoded JSON string with "+" for
+ * spaces (browser return). Returns an object, {} if it cannot be parsed.
+ */
+export function parseBankExtras(value) {
+  if (!value) return {};
+  if (typeof value === "object") return value;
+  for (const attempt of [
+    () => JSON.parse(value),
+    () => JSON.parse(decodeURIComponent(String(value).replace(/\+/g, " "))),
+  ]) {
+    try {
+      const parsed = attempt();
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      /* try next */
+    }
+  }
+  return {};
+}
+
+/** Asks Payten about an order by our MERCHANTPAYMENTID. */
+export function queryTransaction(orderId, cfg, fetchImpl = fetch) {
+  return paytenCall({ ACTION: "QUERYTRANSACTION", MERCHANTPAYMENTID: orderId }, cfg, fetchImpl);
+}
+
+/**
+ * Pure: decides from a QUERYTRANSACTION response whether the order was really paid.
+ * Note: an unknown order also returns responseCode "00", just with an empty transactionList.
+ * Returns { paid: true, tran } | { paid: false, failed: boolean, reason } (failed = final, stop waiting).
+ */
+export function evaluateQuery(json, order) {
+  if (json?.responseCode !== "00") {
+    return { paid: false, failed: false, reason: `query failed: ${describeResponse(json)}` };
+  }
+  const list = Array.isArray(json.transactionList) ? json.transactionList : [];
+  const sales = list.filter((t) => t.merchantPaymentId === order.id && t.transactionType === "SALE");
+  const tran = sales.find(
+    (t) =>
+      t.pgTranReturnCode === "00" &&
+      t.transactionStatus === "AP" &&
+      t.currency === CURRENCY &&
+      Math.abs(Number(t.amount) - Number(order.amount)) < 0.005,
+  );
+  if (tran) return { paid: true, tran };
+  if (sales.length === 0) return { paid: false, failed: false, reason: "no transaction yet" };
+  // There is a sale for this order, but none is an approved one with the right amount: final failure.
+  const last = sales[sales.length - 1];
+  const approved = last.pgTranReturnCode === "00" && last.transactionStatus === "AP";
+  return {
+    paid: false,
+    failed: true,
+    reason: approved
+      ? `amount/currency mismatch: ${last.amount} ${last.currency}`
+      : `declined: ${[last.pgTranReturnCode, last.pgTranErrorText ?? last.transactionStatus].filter(Boolean).join(" ")}`,
+  };
+}
+
 /** Creates a hosted-payment-page session. Returns { sessionToken, paymentUrl, response }. */
 export async function createSession(order, cfg, fetchImpl = fetch) {
   const json = await paytenCall(buildSessionParams(order, cfg), cfg, fetchImpl);

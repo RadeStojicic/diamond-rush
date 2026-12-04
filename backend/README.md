@@ -20,18 +20,33 @@ portal with the API credentials (the account gets blocked); the portal has its o
 | Command | What it does |
 | --- | --- |
 | `npm start` | Server on `PORT` (default 3000) |
-| `npm run try-session [skinId]` | Creates one payment session (default skin `gold`) and prints the payment URL. Start the server first, so the return page works |
+| `npm run try-session [skinId] [playerId]` | Does what the game does: buys a skin (default `gold`) through the running server, prints the payment URL, waits for PAID/FAILED and prints the player's skins. Start the server first |
 | `npm test` | Unit tests (no network, fake fetch) |
 
 Test card: MC `5200190005138652`, expiry `12/40`, CVV `000`.
 
-## Routes (B1)
+## Routes
 
 | Route | |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/catalog` | Skins and prices (`src/catalog.js` is the only source of prices) |
-| `ALL /api/payment/return` | Payten sends the browser back here. Logs everything as `[return]` and saves it to `data/last-return.json` |
+| `GET /api/catalog` | `{ currency, skins }` (`src/catalog.js` is the only source of prices) |
+| `POST /api/purchase` | JSON `{ playerId, skinId, email?, name? }` → `{ orderId, paymentUrl }`. Errors: 400 `invalid_player` / `unknown_skin` / `invalid_email`, 409 `already_owned`, 502 `payment_unavailable` |
+| `ALL /api/payment/return` | Payten sends the browser back here (POST form). Confirms the order with `QUERYTRANSACTION`, then shows a result page. Logs `[return]`, saves `data/last-return.json` |
+| `GET /api/purchase/:orderId` | `{ orderId, status: PENDING\|PAID\|FAILED, skinId, message }`. The game polls this every 2 s; a PENDING order is re-checked with Payten at most every 5 s and fails after 65 min |
+| `GET /api/entitlements/:playerId` | `{ skins: ["default", ...] }` (the server is the source of truth) |
+
+An order becomes PAID only if Payten's `QUERYTRANSACTION` lists an approved (`pgTranReturnCode=00`,
+`transactionStatus=AP`) `SALE` for that order with the same amount in RSD. The browser return alone never
+unlocks anything. Data lives in `data/orders.json` and `data/players.json` (git-ignored).
+
+Quick check without the game:
+
+```sh
+curl -X POST localhost:3000/api/purchase -H "content-type: application/json" -d '{"playerId":"test1","skinId":"gold"}'
+# open paymentUrl, pay, then:
+curl localhost:3000/api/entitlements/test1
+```
 
 ## Troubleshooting SESSIONTOKEN
 

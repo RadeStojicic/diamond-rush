@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadConfig, missingCredentials } from "../src/config.js";
-import { formatAmount, encodeExtra, buildSessionParams, paytenCall, createSession, PaytenError } from "../src/payten.js";
+import {
+  formatAmount,
+  encodeExtra,
+  buildSessionParams,
+  paytenCall,
+  createSession,
+  PaytenError,
+  parseBankExtras,
+  evaluateQuery,
+} from "../src/payten.js";
 import { newOrderId } from "../src/order-id.js";
 
 const baseEnv = {
@@ -98,4 +107,28 @@ test("newOrderId is unique and at most 20 chars", () => {
     ids.add(id);
   }
   assert.equal(ids.size, 1000);
+});
+
+test("parseBankExtras handles object, JSON string and URL-encoded string (as seen from Payten)", () => {
+  assert.deepEqual(parseBankExtras({ TRACEID: "a" }), { TRACEID: "a" });
+  assert.deepEqual(parseBankExtras('{"TRACEID":"a"}'), { TRACEID: "a" });
+  const fromReturn = "%7B%22CARDISSUER%22%3A%22DENIZBANK+A.S.%22%2C%22TRACEID%22%3A%226b12%22%7D";
+  assert.deepEqual(parseBankExtras(fromReturn), { CARDISSUER: "DENIZBANK A.S.", TRACEID: "6b12" });
+  assert.deepEqual(parseBankExtras(undefined), {});
+  assert.deepEqual(parseBankExtras("%%garbage"), {});
+});
+
+test("evaluateQuery", () => {
+  const o = { id: "SF1", amount: "199.00" };
+  const tx = { merchantPaymentId: "SF1", transactionType: "SALE", pgTranReturnCode: "00", transactionStatus: "AP", currency: "RSD", amount: 199 };
+  assert.equal(evaluateQuery({ responseCode: "00", transactionList: [tx] }, o).paid, true);
+  // unknown order: Payten answers 00 with an empty list
+  assert.deepEqual(evaluateQuery({ responseCode: "00", transactionList: [] }, o), { paid: false, failed: false, reason: "no transaction yet" });
+  assert.equal(evaluateQuery({ responseCode: "99" }, o).failed, false);
+  const declined = evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, pgTranReturnCode: "05", transactionStatus: "DC" }] }, o);
+  assert.equal(declined.failed, true);
+  assert.match(declined.reason, /declined/);
+  assert.match(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, amount: 1 }] }, o).reason, /mismatch/);
+  assert.equal(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, currency: "EUR" }] }, o).failed, true);
+  assert.equal(evaluateQuery({ responseCode: "00", transactionList: [{ ...tx, merchantPaymentId: "SF2" }] }, o).failed, false);
 });

@@ -26,8 +26,8 @@ blocked account), so they come first, exactly as Plan B says.
 | # | Block (Plan B) | Done when | Depends on A? | Status |
 | --- | --- | --- | --- | --- |
 | B1 | Backend skeleton + first SESSIONTOKEN | Test-card payment succeeds and shows on the Payten portal | No | **done** 2026-12-04 |
-| B2 | Return URL, orders, entitlements | curl + browser round trip unlocks a skin in `/api/entitlements` | No | next |
-| B3 | Godot: SaveData, Skins (real), ShopService, shop screen | Buy in game → browser → test card → skin unlocks in game | No (Skins API contract only) | |
+| B2 | Return URL, orders, entitlements | curl + browser round trip unlocks a skin in `/api/entitlements` | No | **done** 2026-12-04 |
+| B3 | Godot: SaveData, Skins (real), ShopService, shop screen | Buy in game → browser → test card → skin unlocks in game | No (Skins API contract only) | next |
 | B4 | main.tscn flow, title, pause, HUD, transitions, Audio, Texts | Title → room1 → completion → ending works with A's level | LevelAPI (A's M2 stub, real data from M4) | |
 | B5 | Story: intro, wall-message panel, follower original, ending choice, credits | Full flow title → credits | Signals from A's M4–M9 | |
 | B6 | FX: glitch, particles, diamond fly-to-HUD, block glow; payment error cases | Payment checklist (Plan B §2 Block 6) passes | Signals from A | |
@@ -59,6 +59,10 @@ blocked account), so they come first, exactly as Plan B says.
 - Inside `bankResponseExtras`: `TRACEID` (`6b12e512…`, needed later for MIT/CIT), `COFTRACEID`, `COFTLID`,
   `CARDBRAND`, `CARDISSUER`, `TRXDATE`, `ACQSTAN`, `NUMCODE`, `SETTLEID`, `PARTIALAUTH`.
 - **No `cardToken`** on a plain sale. It should appear only when the session has `saveCard: "YES"` (Phase 6a).
+- **QUERYTRANSACTION** (`MERCHANTPAYMENTID=<order id>`): `transactionList[]` with `pgTranReturnCode`,
+  `transactionStatus` (`AP` = approved), `transactionType`, `amount` (number), `currency`, `pgTranId`, and
+  `bankResponseExtras` as an **object** here. An unknown order also returns `responseCode=00`, with an empty
+  list, so B2 checks the list itself.
 
 ## 3. What A delivers to B, and when
 
