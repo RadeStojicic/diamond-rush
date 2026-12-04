@@ -1,24 +1,161 @@
 extends Node
-## Root of the game (main.tscn). Owner: Developer B.
-## TEMPORARY (B3): a hero preview drawn through the Skins API (the same way Developer A does) and a
-## Shop button. B4 replaces this with the real flow: title -> intro -> rooms -> ending -> credits.
+## Root of the game (main.tscn): the game-flow state machine. Owner: Developer B.
+##   TITLE -> ROOM (room1 .. room3) -> ENDING -> CREDITS -> TITLE
+## The level is Developer A's level.tscn, used only through the LevelAPI (contract 7.4).
+## Until A's level is merged (Sync 1) level.tscn is an empty stub: the flow still runs and
+## F8 (debug builds) finishes the current room.
 
+enum State { TITLE, ROOM, ENDING, CREDITS }
+
+const TITLE_SCENE: PackedScene = preload("res://scenes/ui/title.tscn")
+const PAUSE_SCENE: PackedScene = preload("res://scenes/ui/pause.tscn")
 const SHOP_SCENE: PackedScene = preload("res://scenes/ui/shop.tscn")
+const ENDING_SCENE: PackedScene = preload("res://scenes/ui/ending.tscn")
+const CREDITS_SCENE: PackedScene = preload("res://scenes/ui/credits.tscn")
+const LEVEL_FILE := "res://levels/%s.txt"
+const DEBUG_FINISH_KEY := KEY_F8
 
+var state: State = State.TITLE
+var room_id := ""
+
+@onready var level: Node = $Level
+@onready var _hud: Control = $HUD/Hud
 @onready var _overlays: CanvasLayer = $Overlays
-@onready var _hero: AnimatedSprite2D = $Preview/Hero
-@onready var _shop_button: Button = $Overlays/ShopButton
+@onready var _transition: ColorRect = $Overlays/Transition
 
-var _shop: Control
+var _screen: Control = null   # title / ending / credits, whichever is showing
+var _pause: Control = null
+var _shop: Control = null
+var _busy := false            # a transition is running: ignore input and signals that start another
 
 
 func _ready() -> void:
-	_shop_button.text = Texts.t("shop_title")
-	_shop_button.pressed.connect(open_shop)
-	Skins.skin_changed.connect(func(_id: String) -> void: _apply_skin())
-	get_viewport().size_changed.connect(_center_hero)
-	_apply_skin()
-	_center_hero()
+	process_mode = Node.PROCESS_MODE_ALWAYS   # Esc must work while paused; Level stays PAUSABLE
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_hud.level = level
+	EventBus.room_completed.connect(_on_room_completed)
+	EventBus.final_diamond_touched.connect(_on_final_diamond_touched)
+	_show_title()
+
+
+func has_level() -> bool:
+	return level.has_method("load_room")
+
+
+# ---------------------------------------------------------------- states
+
+func _show_title() -> void:
+	state = State.TITLE
+	_set_paused(false)
+	_hud.hide()
+	_load_room(Consts.ROOMS[0], false)   # room1 runs behind the menu, without input
+	Audio.play_music(&"title")
+	var title := TITLE_SCENE.instantiate()
+	title.play_pressed.connect(_on_play)
+	title.shop_pressed.connect(open_shop)
+	title.quit_pressed.connect(func() -> void: get_tree().quit())
+	_set_screen(title)
+
+
+func _on_play() -> void:
+	await _with_fade(func() -> void:
+		_set_screen(null)
+		_enter_room(Consts.ROOMS[0]))
+
+
+func _enter_room(id: String) -> void:
+	state = State.ROOM
+	_load_room(id, true)
+	_hud.show()
+	if not has_level():
+		_hud.show_notice(Texts.t("hud_level_missing"), 4.0)
+
+
+func _on_room_completed(completed_id: String) -> void:
+	if state != State.ROOM or _busy:
+		return
+	_set_input(false)
+	var next := next_room(completed_id)
+	await _with_fade(func() -> void:
+		if next.is_empty():
+			_show_ending()
+		else:
+			_enter_room(next))
+
+
+## The room after `id`, or "" when there is none (or its level file does not exist yet).
+func next_room(id: String) -> String:
+	var i := Consts.ROOMS.find(id)
+	if i < 0 or i + 1 >= Consts.ROOMS.size():
+		return ""
+	var next: String = Consts.ROOMS[i + 1]
+	return next if FileAccess.file_exists(LEVEL_FILE % next) else ""
+
+
+func _on_final_diamond_touched() -> void:
+	if state != State.ROOM or _busy:
+		return
+	_set_input(false)
+	await _with_fade(_show_ending)
+
+
+func _show_ending() -> void:
+	state = State.ENDING
+	_hud.hide()
+	_set_input(false)
+	Audio.play_music(&"ending")
+	var ending := ENDING_SCENE.instantiate()
+	ending.finished.connect(func() -> void: _with_fade(_show_credits))
+	_set_screen(ending)
+
+
+func _show_credits() -> void:
+	state = State.CREDITS
+	Audio.play_music(&"credits")
+	var credits := CREDITS_SCENE.instantiate()
+	credits.finished.connect(func() -> void: _with_fade(_show_title))
+	_set_screen(credits)
+
+
+# ---------------------------------------------------------------- pause and shop
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _busy:
+		return
+	if event.is_action_pressed(&"pause"):
+		if _shop != null:
+			close_shop()
+		elif _pause != null:
+			resume()
+		elif state == State.ROOM:
+			pause()
+		else:
+			return
+		get_viewport().set_input_as_handled()
+	elif OS.is_debug_build() and state == State.ROOM and _pause == null and event is InputEventKey \
+			and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == DEBUG_FINISH_KEY:
+		EventBus.room_completed.emit(room_id)   # debug: pretend the hero reached the exit
+		get_viewport().set_input_as_handled()
+
+
+func pause() -> void:
+	if _pause != null:
+		return
+	_set_paused(true)
+	_pause = PAUSE_SCENE.instantiate()
+	_pause.resume_pressed.connect(resume)
+	_pause.restart_pressed.connect(func() -> void:
+		resume()
+		if level.has_method("restart_room"):
+			level.restart_room())
+	_pause.shop_pressed.connect(open_shop)
+	_pause.title_pressed.connect(func() -> void: _with_fade(_show_title))
+	_overlays.add_child(_pause)
+	_overlays.move_child(_pause, _transition.get_index())   # keep the fade on top
+
+
+func resume() -> void:
+	_set_paused(false)
 
 
 func open_shop() -> void:
@@ -27,21 +164,73 @@ func open_shop() -> void:
 	_shop = SHOP_SCENE.instantiate()
 	_shop.closed.connect(close_shop)
 	_overlays.add_child(_shop)
-	_shop_button.hide()
+	_overlays.move_child(_shop, _transition.get_index())
+	if _pause != null:
+		_pause.hide()
+	elif _screen != null:
+		_screen.hide()
 
 
 func close_shop() -> void:
+	if _shop == null:
+		return
+	_shop.queue_free()
+	_shop = null
+	if _pause != null:
+		_pause.show()
+		_pause.focus()
+	elif _screen != null:
+		_screen.show()
+		if _screen.has_method("focus"):
+			_screen.focus()
+
+
+# ---------------------------------------------------------------- helpers
+
+func _set_paused(paused: bool) -> void:
+	if not paused:
+		if _shop != null:
+			close_shop()
+		if _pause != null:
+			_pause.queue_free()
+			_pause = null
+	if get_tree().paused != paused:
+		get_tree().paused = paused
+		EventBus.game_paused.emit(paused)
+
+
+func _set_screen(screen: Control) -> void:
 	if _shop != null:
-		_shop.queue_free()
-		_shop = null
-	_shop_button.show()
+		close_shop()
+	if _screen != null:
+		_screen.queue_free()
+	_screen = screen
+	if screen != null:
+		_overlays.add_child(screen)
+		_overlays.move_child(screen, _transition.get_index())
 
 
-func _apply_skin() -> void:
-	_hero.sprite_frames = Skins.get_hero_frames()
-	_hero.material = Skins.get_hero_material()
-	_hero.play(&"idle")
+func _load_room(id: String, input: bool) -> void:
+	room_id = id
+	if has_level():
+		level.load_room(id)
+	else:
+		EventBus.room_loaded.emit(id)   # stub level: keep HUD and music working
+	_set_input(input)
 
 
-func _center_hero() -> void:
-	_hero.position = get_viewport().get_visible_rect().size / 2
+func _set_input(enabled: bool) -> void:
+	if level.has_method("set_input_enabled"):
+		level.set_input_enabled(enabled)
+
+
+## Fade out, run `change`, fade in. Ignores calls while another transition runs.
+func _with_fade(change: Callable) -> void:
+	if _busy:
+		return
+	_busy = true
+	await _transition.fade_out()
+	_set_paused(false)
+	change.call()
+	await _transition.fade_in()
+	_busy = false

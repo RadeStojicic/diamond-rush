@@ -5,6 +5,11 @@ extends Node
 const PATH := "res://data/texts.json"
 const FALLBACK_LANG := "en"
 
+const LANGUAGES: Array[String] = ["sr", "en"]
+
+## Screens rebuild their labels when this fires.
+signal language_changed(lang: String)
+
 var _texts: Dictionary = {}
 
 
@@ -17,6 +22,19 @@ func reload() -> void:
 	_texts = parsed if parsed is Dictionary else {}
 	if _texts.is_empty():
 		push_warning("Texts: could not load %s" % PATH)
+
+
+func set_language(lang: String) -> void:
+	if not LANGUAGES.has(lang) or lang == SaveData.language:
+		return
+	SaveData.language = lang
+	SaveData.save()
+	language_changed.emit(lang)
+
+
+## Switches to the next language in LANGUAGES (title screen button).
+func cycle_language() -> void:
+	set_language(LANGUAGES[(LANGUAGES.find(SaveData.language) + 1) % LANGUAGES.size()])
 
 
 ## Text for `key`; `args` fills {name} placeholders, e.g. t("shop_price", { "price": "199" }).

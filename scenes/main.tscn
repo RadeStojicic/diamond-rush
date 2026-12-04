@@ -1,23 +1,31 @@
-[gd_scene load_steps=2 format=3 uid="uid://culgmerukf50l"]
+[gd_scene load_steps=5 format=3 uid="uid://culgmerukf50l"]
 
 [ext_resource type="Script" path="res://scripts/ui/main_flow.gd" id="1_main"]
+[ext_resource type="PackedScene" uid="uid://j5io2mhwmscm" path="res://scenes/level/level.tscn" id="2_level"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/ui/transition.gd" id="4_fade"]
 
 [node name="Main" type="Node"]
+process_mode = 3
 script = ExtResource("1_main")
 
-[node name="Preview" type="Node2D" parent="."]
+[node name="Level" parent="." instance=ExtResource("2_level")]
+process_mode = 1
 
-[node name="Hero" type="AnimatedSprite2D" parent="Preview"]
-texture_filter = 1
-scale = Vector2(4, 4)
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="Hud" parent="HUD" instance=ExtResource("3_hud")]
 
 [node name="Overlays" type="CanvasLayer" parent="."]
-process_mode = 3
 layer = 10
 
-[node name="ShopButton" type="Button" parent="Overlays"]
-offset_left = 24.0
-offset_top = 24.0
-offset_right = 184.0
-offset_bottom = 68.0
-text = "Shop"
+[node name="Transition" type="ColorRect" parent="Overlays"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+script = ExtResource("4_fade")
