@@ -3,7 +3,7 @@
 This file is the working plan for Developer A (core, branch `feat/core`).
 It **overrides `PLAN_A_JEZGRO_IGRE.md` where they differ**. Everything not mentioned here
 still follows Plan A and the contracts in `00_PROCES_I_UGOVORI.md`.
-Full discussion: the team's "development proposal" doc (Claude Docs).
+Full discussion: the team's "development proposal" doc (Claude Docs). Developer B's side: `02_META_NOTES.md`.
 
 ## 1. Agreed decisions
 
@@ -29,7 +29,7 @@ Full discussion: the team's "development proposal" doc (Claude Docs).
 | Diamond onto hero | A diamond that is already moving and whose next cell holds the hero is collected; a resting object never starts falling into the hero's cell |
 | Rotation wait | Only objects inside the chamber must be at rest; rotation also waits until no object or the hero stands in a chamber doorway |
 | Off-screen | The whole level is simulated every tick (no freezing by viewport, which would make behaviour depend on monitor size) |
-| Level API | Keep `load_room(id)` / `room_loaded(id)`; the MVP level id is `"jungle"` |
+| Level API | Keep `load_room(id)` / `room_loaded(id)`; the MVP Jungle level is `"room1"` (theme `jungle`), so `Consts.ROOMS` and Developer B's room flow stay unchanged |
 
 ## 3. Architecture (core)
 
@@ -51,7 +51,7 @@ scripts/level/
   input_reader.gd            # last-pressed direction wins, one buffered move, polled per tick
 scenes/level/level.tscn      # LevelController > World (Terrain, Objects, Hero) ; CameraRig
 scenes/level/debug_level.tscn
-levels/jungle.txt, levels/jungle.json
+levels/room1.txt, levels/room1.json   # the large Jungle level (theme "jungle")
 tests/                       # headless tests: godot --headless -s tests/run_tests.gd
 ```
 
@@ -74,7 +74,7 @@ Each milestone: the game still runs, tests pass, a short explanation, one Conven
 | --- | --- | --- | --- | --- |
 | M0 | Project bootstrap | Runs fullscreen, F11 toggles, tests pass | `chore: initialize Godot project` | **done** |
 | M1 | Data model + level loader + tests | Tests load a sample level and reject bad lines with a line number | `feat: add level loader and sim state` | next |
-| M2 | Renderer + camera on a 56×36 test level (static hero) | Debug key flies the camera; limits and centring correct at 3 resolutions | `feat: add level renderer and camera rig` | |
+| M2 | Renderer + camera on a 56×36 test level (static hero) + **LevelAPI stubs for Developer B** (every function in contract 7.4 exists) | Debug key flies the camera; limits and centring correct at 3 resolutions; B can instance `level.tscn` and call `load_room("room1")` | `feat: add level renderer and camera rig` | |
 | M3 | Hero movement: turn in place, hold to walk, one buffered move, blocking | Smooth walking, never into walls, camera follows without lag | `feat: implement hero movement` | |
 | M4 | Vines (one tick late), diamonds, exit, debug HUD | All diamonds open the exit; entering emits `room_completed` | `feat: add vines, diamonds and exit` | |
 | M5 | Falling + crushing + 2 s hold | Rock drops when vines are cut; "resting rock never falls into hero" tested | `feat: implement falling and crushing` | |
