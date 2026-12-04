@@ -36,7 +36,7 @@ func test_each_step_makes_one_snapshot_and_turns_make_none() -> void:
 	var level := _make(CORRIDOR)
 	_steps(level, R, 3)
 	assert_eq(level.get_undo_depth(), 3, "three steps")
-	_hold(level, U, 2)  # turn in place toward the gem row (no step yet)
+	_hold(level, Vector2i.DOWN, 2)  # turn to face the wall below: no step
 	assert_eq(level.get_undo_depth(), 3, "a turn is not a step")
 	_free(level)
 

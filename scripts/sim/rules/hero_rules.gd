@@ -3,8 +3,10 @@ extends RefCounted
 ## Hero movement: turning in place, walking, blocking, cutting vines (Plan A block 1 and 2.1).
 ##
 ## - 4 directions, no gravity. A new step starts only when the previous one is finished.
-## - Standing still, a new direction first turns the hero in place (HERO_TURN_TICKS); holding walks.
-## - Changing direction while walking (the step finishes this tick) is immediate, no turn.
+## - A new direction turns the hero and starts the step in the same tick, standing or walking:
+##   no turn-in-place pause (left <-> right and up <-> down are immediate).
+## - Pressing the opposite direction in the middle of a step turns the hero around on the spot: he
+##   glides back from where he is, without first reaching the centre of the cell (can_turn_back).
 ## - Holding a key walks without a pause between cells.
 ## - One move pressed while busy is remembered and used next (it wins over the held key once).
 ## - Walls, objects and a closed exit block: the hero only turns to face them.
@@ -38,12 +40,14 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	if input.pressed != Vector2i.ZERO:
 		hero.buffered = input.pressed
 
-	var walking := false
+	var want_now := input.pressed if input.pressed != Vector2i.ZERO else input.dir
+	if hero.progress > 0 and want_now == -hero.dir and can_turn_back(state):
+		_turn_back(state, events)
+
 	if hero.progress > 0:
 		hero.progress -= 1
 		if hero.progress > 0:
 			return
-		walking = true  # the step finished this tick; the next one may start right away
 		var under := state.object_at(hero.cell)
 		if under != null and under.kind == SimTypes.Kind.BIG_DIAMOND and not state.completed:
 			# Reached the big diamond: the game's end (room 3 has no exit). No more input.
@@ -71,12 +75,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		return
 
 	if want != hero.facing:
-		hero.facing = want
+		hero.facing = want  # and walk on right away, no turn-in-place pause
+		hero.push_charge = C.PUSH_CHARGE_TICKS
 		events.append({ "type": "hero_turned", "dir": want })
-		if not walking:
-			hero.turn_ticks = SimTypes.HERO_TURN_TICKS
-			hero.push_charge = C.PUSH_CHARGE_TICKS
-			return
 
 	var to := hero.cell + want
 	var target := state.object_at(to)
@@ -240,6 +241,35 @@ static func update_exit(state: SimState, events: Array[Dictionary]) -> void:
 	for i in state.floors.size():
 		if state.floors[i] == SimTypes.Floor.EXIT:
 			events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
+
+
+## Mid-step, the cell the hero is leaving can still be walked back into: not while pushing, and
+## not if something has moved into it or is falling into it from above.
+static func can_turn_back(state: SimState) -> bool:
+	var hero := state.hero
+	if hero.progress <= 0 or hero.pushing or hero.dir == Vector2i.ZERO:
+		return false
+	var back := hero.cell - hero.dir
+	if not can_enter(state, back) or state.object_at(back) != null:
+		return false
+	var above := state.object_at(back + SimTypes.UP)
+	return above == null or above.progress == 0  # a resting one is fine: he ends up holding it
+
+
+## Reverses the current step: the hero's cell becomes the one he came from and the slide goes
+## back from the same point (progress mirrored; the caller's tick then counts it down).
+static func _turn_back(state: SimState, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var from := hero.cell
+	var to := hero.cell - hero.dir
+	hero.dir = -hero.dir
+	hero.facing = hero.dir
+	hero.cell = to
+	hero.progress = C.STEP_TICKS - hero.progress + 1
+	hero.buffered = Vector2i.ZERO
+	hero.on_rot_block_used = false
+	events.append({ "type": "hero_turned", "dir": hero.dir })
+	events.append({ "type": "hero_moved", "from": from, "to": to })
 
 
 static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:

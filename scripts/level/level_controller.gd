@@ -148,6 +148,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
 		skip_intro()  # the key still reaches the game below (a move key walks right away)
 	if _input.handle_event(event):
+		if event.is_pressed() and not event.is_echo() and _hero_waiting_for_input(_event_dir(event)):
+			# Start the step now instead of at the next 20 Hz tick (up to 50 ms later): zero input lag.
+			run_tick(_read_input())
+			_tick_acc = 0.0
 		return  # not marked handled: UI that listens for the same keys still gets them
 	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing():
 		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
@@ -397,6 +401,23 @@ func _advance_intro(delta: float) -> Vector2:
 	if k >= 1.0:
 		_intro_time = -1.0
 	return point
+
+
+## The hero would act on this key right now: he stands still, or it turns him around mid-step
+## (nothing else holds the sim).
+func _hero_waiting_for_input(dir: Vector2i) -> bool:
+	if state == null or state.hero_dead or state.completed or state.rot_chamber >= 0 \
+			or _rot_phase != RotPhase.NONE or is_dialog_open() or not _input_enabled or _fly_mode \
+			or is_intro_playing() or _lock_time > 0.0:
+		return false
+	return state.hero.progress == 0 or (dir == -state.hero.dir and HeroRules.can_turn_back(state))
+
+
+static func _event_dir(event: InputEvent) -> Vector2i:
+	for action: StringName in InputReader.ACTIONS:
+		if event.is_action_pressed(action, false):
+			return InputReader.ACTIONS[action]
+	return Vector2i.ZERO
 
 
 func _read_input() -> SimInput:

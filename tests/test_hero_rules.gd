@@ -50,14 +50,25 @@ func test_holding_walks_without_a_pause() -> void:
 	assert_true(s.hero.progress > 0, "still moving, no idle tick between steps")
 
 
-func test_new_direction_from_rest_turns_in_place_first() -> void:
+func test_new_direction_from_rest_turns_and_walks_at_once() -> void:
 	var s := _state()
-	var events := _hold(s, L, SimTypes.HERO_TURN_TICKS)
-	assert_eq(events, [{ "type": "hero_turned", "dir": L }] as Array[Dictionary], "only a turn")
+	var events := _hold(s, L, 1)
+	assert_eq(events, [{ "type": "hero_turned", "dir": L }, { "type": "hero_moved", "from": Vector2i(2, 2), "to": Vector2i(1, 2) }] as Array[Dictionary], "turn and step in the same tick")
 	assert_eq(s.hero.facing, L, "facing")
-	assert_eq(s.hero.cell, Vector2i(2, 2), "did not move while turning")
-	_hold(s, L, 1, false)
-	assert_eq(s.hero.cell, Vector2i(1, 2), "walks once the turn is done")
+	assert_eq(s.hero.cell, Vector2i(1, 2), "no turn-in-place pause")
+
+
+func test_reversing_from_rest_is_immediate_both_axes() -> void:
+	var s := _state()
+	_hold(s, U, 1)
+	_idle(s, Consts.STEP_TICKS)
+	_hold(s, D, 1)
+	assert_eq(s.hero.cell, Vector2i(2, 2), "up then straight back down, no pause")
+	_idle(s, Consts.STEP_TICKS)
+	_hold(s, R, 1)
+	_idle(s, Consts.STEP_TICKS)
+	_hold(s, L, 1)
+	assert_eq(s.hero.cell, Vector2i(2, 2), "right then straight back left, no pause")
 
 
 func test_changing_direction_while_walking_is_immediate() -> void:
@@ -69,12 +80,12 @@ func test_changing_direction_while_walking_is_immediate() -> void:
 	assert_eq(_count(events, "hero_moved"), 1, "move event")
 
 
-func test_tap_while_idle_only_turns() -> void:
+func test_tap_in_a_new_direction_steps_once() -> void:
 	var s := _state()
 	Sim.tick(s, SimInput.new(NONE, L))
 	_idle(s, 10)
 	assert_eq(s.hero.facing, L, "turned")
-	assert_eq(s.hero.cell, Vector2i(2, 2), "no step")
+	assert_eq(s.hero.cell, Vector2i(1, 2), "and took exactly one step")
 
 
 func test_tap_in_the_facing_direction_steps_once() -> void:
@@ -147,3 +158,25 @@ func test_no_input_changes_nothing_but_the_tick() -> void:
 	assert_true(events.is_empty(), "no events")
 	assert_eq(s.hero.cell, Vector2i(2, 2), "cell")
 	assert_eq(s.tick, 5, "tick counter")
+
+func test_opposite_key_mid_step_turns_back_on_the_spot() -> void:
+	var s := _state()
+	_hold(s, R, 2)  # half-way into (3,2)
+	assert_eq(s.hero.cell, Vector2i(3, 2), "stepping right")
+	var events := _hold(s, L, 1)
+	assert_eq(s.hero.cell, Vector2i(2, 2), "heading back to the cell he left")
+	assert_eq(s.hero.dir, L, "moving left")
+	assert_true(s.hero.progress > 0 and s.hero.progress < Consts.STEP_TICKS, "from where he was, not from the start")
+	assert_eq(_count(events, "hero_moved"), 1, "one move event")
+	_idle(s, Consts.STEP_TICKS)
+	assert_eq(s.hero.cell, Vector2i(2, 2), "back in place")
+	assert_eq(s.hero.progress, 0, "and at rest")
+
+
+func test_no_turn_back_into_a_fallen_boulder() -> void:
+	var s := _state("#####\n#.O.#\n#.P.#\n#...#\n#####")
+	_hold(s, R, 1)  # leaves (2,2): the boulder above starts falling into it
+	_hold(s, NONE, 1)
+	_hold(s, L, 1)
+	assert_eq(s.hero.cell, Vector2i(3, 2), "the cell behind is taken, he keeps going")
+	assert_true(not s.hero_dead, "not crushed")

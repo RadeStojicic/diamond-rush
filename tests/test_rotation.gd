@@ -121,11 +121,6 @@ func test_block_rearms_only_after_stepping_off() -> void:
 	for i in 4 * Consts.STEP_TICKS:  # let the boulder settle
 		Sim.tick(s, SimInput.new())
 	assert_eq(s.rot_chamber, -1, "standing on the block does not rotate again")
-	# turning in place on the block does not rotate either
-	Sim.tick(s, SimInput.new(Vector2i.UP, Vector2i.UP))
-	for i in SimTypes.HERO_TURN_TICKS + 1:
-		Sim.tick(s, SimInput.new())
-	assert_eq(s.rot_chamber, -1, "turning in place does not rotate")
 	var off := R_CELL + Vector2i.RIGHT
 	_walk_to(s, Vector2i.RIGHT, off)
 	_walk_to(s, Vector2i.LEFT, R_CELL)
