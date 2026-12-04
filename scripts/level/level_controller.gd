@@ -90,8 +90,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not room_id.is_empty():
 			load_room(room_id)
 	elif event.is_action_pressed(&"debug_next_room"):
-		var i := Consts.ROOMS.find(room_id)
-		load_room(Consts.ROOMS[(i + 1) % Consts.ROOMS.size()])
+		load_room(next_room(room_id, Consts.ROOMS, _level_file_exists))
 	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F2:
 		_fly_mode = not _fly_mode
 		_fly_point = _camera.position
@@ -209,7 +208,25 @@ func get_undo_depth() -> int:
 	return _undo_stack.size()
 
 
+## F6: the next room in `rooms` (cyclic) whose level file exists, or `current` if there is none.
+static func next_room(current: String, rooms: Array, exists: Callable) -> String:
+	var start := rooms.find(current)
+	for k in range(1, rooms.size() + 1):
+		var candidate: String = rooms[(start + k) % rooms.size()]
+		if exists.call(candidate):
+			return candidate
+	return current
+
+
 # ---- internals ----
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_input.clear()  # key releases are not delivered while the window is in the background
+
+
+static func _level_file_exists(id: String) -> bool:
+	return FileAccess.file_exists(LevelLoader.LEVELS_DIR.path_join(id + ".txt"))
 
 func _advance(delta: float) -> void:
 	if state.hero_dead:

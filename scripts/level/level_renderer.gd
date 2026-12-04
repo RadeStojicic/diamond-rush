@@ -7,6 +7,9 @@ extends Node2D
 const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
 const WOBBLE_PX := 3.0
+const PUSH_LEAN_PX := 5.0
+const HOLD_SHAKE_PX := 3.0
+const HOLD_SHAKE_HZ := 12.0
 
 @onready var _background: ColorRect = $Background
 @onready var _floors: TileMapLayer = $Floors
@@ -165,13 +168,39 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 func _sync_hero(state: SimState, alpha: float) -> void:
 	var hero := state.hero
 	_hero_position = slide_position(hero.cell, hero.dir, hero.progress, alpha) + Vector2.ONE * Consts.TILE * 0.5
-	_hero.position = _hero_position
+	var t := Time.get_ticks_msec() / 1000.0
+	var danger := hold_danger(hero)
+	# The camera follows _hero_position; lean and shake only move the sprite.
+	var offset := push_lean(hero)
+	if danger > 0.0 and not state.hero_dead:
+		offset.x += sin(t * HOLD_SHAKE_HZ * TAU) * HOLD_SHAKE_PX * danger * danger
+	_hero.position = _hero_position + offset
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
 	if not animation_locked:
 		_play_hero(hero_animation(hero))
 	# Placeholder death feedback until Developer B's glitch effect plays on hero_died.
-	_hero.modulate = DEAD_TINT if state.hero_dead else Color.WHITE
+	if state.hero_dead:
+		_hero.modulate = DEAD_TINT
+	elif danger > 0.0:
+		# Pulses faster and redder as the 2 s under a boulder run out.
+		var pulse := 0.5 + 0.5 * sin(t * TAU * lerpf(2.0, 8.0, danger))
+		_hero.modulate = Color.WHITE.lerp(DEAD_TINT, danger * pulse)
+	else:
+		_hero.modulate = Color.WHITE
+
+
+## 0 = safe .. 1 = about to be crushed by the boulder the hero is holding up.
+static func hold_danger(hero: SimHero) -> float:
+	return clampf(float(hero.hold_ticks) / Consts.HOLD_TICKS, 0.0, 1.0)
+
+
+## Sprite offset toward the boulder while the push charges (grows as the charge empties).
+static func push_lean(hero: SimHero) -> Vector2:
+	if not hero.pushing or hero.progress > 0 or hero.push_charge >= Consts.PUSH_CHARGE_TICKS:
+		return Vector2.ZERO
+	var charged := 1.0 - float(hero.push_charge) / Consts.PUSH_CHARGE_TICKS
+	return Vector2(hero.facing) * PUSH_LEAN_PX * charged
 
 
 ## Animation name for the hero state (contract 7.3 names).
