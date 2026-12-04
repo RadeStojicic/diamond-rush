@@ -6,8 +6,8 @@ only that role's plan.
 
 | Role | Branch | Owns | Read, in this order |
 | --- | --- | --- | --- |
-| **Developer A — core gameplay** | `feat/core` | `scripts/sim/`, `scripts/level/`, `scenes/level/`, `levels/`, `tests/` | 1. `docs/00_PROCES_I_UGOVORI.md` 2. `docs/01_CORE_PROPOSAL.md` (**the plan; wins over Plan A**) 3. `docs/PLAN_A_JEZGRO_IGRE.md` (detailed rules) |
-| **Developer B — meta, story, payments** | `feat/meta` | `backend/`, `assets/hero/`, `scenes/main.tscn`, `scenes/ui/`, `scenes/story/`, `scripts/ui/`, `scripts/story/`, `scripts/fx/`, `shaders/`, `data/`, B autoloads (`save_data`, `skins`, `shop_service`, `audio`, `texts`) | 1. `docs/00_PROCES_I_UGOVORI.md` 2. `docs/02_META_NOTES.md` (**what changed for B; wins over Plan B**) 3. `docs/PLAN_B_META_I_PLACANJE.md` (the plan) |
+| **Developer A — core gameplay** | `feat/core` | `scripts/sim/`, `scripts/level/`, `scenes/level/`, `levels/`, `tests/`, `assets/tiles/`, `assets/objects/` | 1. `docs/03_NEXT_PLAN.md` (**current phase, your tasks in §3; wins over everything below**) 2. `docs/00_PROCES_I_UGOVORI.md` 3. `docs/01_CORE_PROPOSAL.md` 4. `docs/PLAN_A_JEZGRO_IGRE.md` (detailed rules) |
+| **Developer B — meta, story, payments** | `feat/meta` | `backend/`, `assets/hero/`, `scenes/main.tscn`, `scenes/ui/`, `scenes/story/`, `scripts/ui/`, `scripts/story/`, `scripts/fx/`, `shaders/`, `data/`, `assets/ui/`, `assets/audio/`, B autoloads (`save_data`, `skins`, `shop_service`, `audio`, `texts`) | 1. `docs/03_NEXT_PLAN.md` (**current phase, your tasks in §4; wins over everything below**) 2. `docs/00_PROCES_I_UGOVORI.md` 3. `docs/02_META_NOTES.md` 4. `docs/PLAN_B_META_I_PLACANJE.md` |
 
 Shared files (`project.godot`, `scripts/autoload/{consts,grid_math,event_bus,display}.gd`, `docs/`, this file)
 change only at sync points, announced to the other developer.
