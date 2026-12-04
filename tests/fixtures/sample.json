@@ -1,0 +1,9 @@
+{
+  "theme": "jungle",
+  "messages": [
+    { "x": 3, "y": 0, "id": "test_msg_top" }
+  ],
+  "chambers": [
+    { "x": 1, "y": 1, "size": 4 }
+  ]
+}
