@@ -14,6 +14,9 @@ extends Node2D
 const FLY_SPEED := 900.0  # px/s
 ## After a long frame (loading, debugger break) at most this many ticks are caught up, the rest dropped.
 const MAX_TICKS_PER_FRAME := 5
+## Camera shake when a boulder lands on screen.
+const LAND_SHAKE_PX := 3.0
+const LAND_SHAKE_TIME := 0.15
 
 var state: SimState = null
 var room_id := ""
@@ -31,6 +34,7 @@ var _grid_visible := false
 var _pending_room := ""
 var _tick_acc := 0.0
 var _input := InputReader.new()
+var _death_timer := 0.0
 
 @onready var _world: LevelRenderer = $World
 @onready var _camera: CameraRig = $CameraRig
@@ -179,6 +183,12 @@ func run_tick(input: SimInput) -> void:
 # ---- internals ----
 
 func _advance(delta: float) -> void:
+	if state.hero_dead:
+		# Frozen for DEATH_FX_TIME so Developer B can play the glitch, then rewind.
+		_death_timer -= delta
+		if _death_timer <= 0.0:
+			_rewind_after_death()
+		return
 	_tick_acc += delta
 	var ticks := 0
 	while _tick_acc >= Consts.TICK:
@@ -200,7 +210,18 @@ func _read_input() -> SimInput:
 
 func _reset_timing() -> void:
 	_tick_acc = 0.0
+	_death_timer = 0.0
 	_input.clear()
+
+
+## After a death. Until undo snapshots exist (M8) this goes back to the level start;
+## M8 replaces it with "rewind DEATH_REWIND_MOVES moves".
+func _rewind_after_death() -> void:
+	state = _initial.duplicate_deep()
+	_reset_timing()
+	_world.draw(state, 0.0)
+	_snap_camera()
+	EventBus.rewound.emit(state.hero.cell)
 
 
 ## Sim events -> EventBus signals (names and parameters exactly as contract 7.2).
@@ -219,6 +240,14 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.exit_opened.emit(e["cell"])
 			"room_completed":
 				EventBus.room_completed.emit(room_id)
+			"object_landed":
+				var cell: Vector2i = e["cell"]
+				EventBus.object_landed.emit(cell, e["kind"])
+				if e["kind"] == SimTypes.Kind.BOULDER and _camera.visible_rect().has_point((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE):
+					_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"hero_died":
+				_death_timer = Consts.DEATH_FX_TIME
+				EventBus.hero_died.emit(e["cause"])
 			_:
 				push_warning("unhandled sim event: %s" % e)
 

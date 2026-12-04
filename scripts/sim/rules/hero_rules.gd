@@ -18,6 +18,8 @@ const C := preload("res://scripts/autoload/consts.gd")
 
 static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) -> void:
 	var hero := state.hero
+	if state.hero_dead:
+		return
 	_apply_pending_cut(state, events)
 
 	if input.pressed != Vector2i.ZERO:
@@ -69,6 +71,32 @@ static func can_enter(state: SimState, cell: Vector2i) -> bool:
 		return false
 	var obj := state.object_at(cell)
 	return obj == null or obj.kind == SimTypes.Kind.DIAMOND
+
+
+## Standing still under a resting boulder: count HOLD_TICKS (2 s), then the hero is crushed.
+## Any step resets the count. Runs after the hero has moved this tick.
+static func update_hold(state: SimState, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	if state.hero_dead or state.completed:
+		return
+	var above := state.object_at(hero.cell + SimTypes.UP)
+	var held := hero.progress == 0 and above != null \
+		and above.kind == SimTypes.Kind.BOULDER and above.progress == 0
+	if not held:
+		hero.hold_ticks = 0
+		return
+	hero.hold_ticks += 1
+	if hero.hold_ticks >= C.HOLD_TICKS:
+		kill_hero(state, "crushed", events)
+
+
+## Marks the hero dead; the sim freezes until the controller rewinds. Cause: "crushed" | "snake".
+static func kill_hero(state: SimState, cause: String, events: Array[Dictionary]) -> void:
+	if state.hero_dead:
+		return
+	state.hero_dead = true
+	state.death_cause = cause
+	events.append({ "type": "hero_died", "cause": cause })
 
 
 ## Removes a diamond, counts it and opens the exits after the last one.

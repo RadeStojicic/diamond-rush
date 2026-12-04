@@ -27,6 +27,9 @@ var diamonds_collected: int = 0
 var exit_open: bool = false
 ## The hero finished a step on the open exit (room_completed was emitted).
 var completed: bool = false
+## The hero died this tick; the sim is frozen until the controller rewinds.
+var hero_dead: bool = false
+var death_cause: String = ""
 var tick: int = 0
 var next_id: int = 0
 
@@ -149,6 +152,8 @@ func duplicate_deep() -> SimState:
 	copy.diamonds_collected = diamonds_collected
 	copy.exit_open = exit_open
 	copy.completed = completed
+	copy.hero_dead = hero_dead
+	copy.death_cause = death_cause
 	copy.tick = tick
 	copy.next_id = next_id
 	return copy

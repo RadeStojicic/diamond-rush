@@ -5,6 +5,7 @@ extends Node2D
 ## AnimatedSprite2D with the frames from the Skins API. Events are never needed to draw.
 
 const SOURCE_ID := 0
+const DEAD_TINT := Color(1.0, 0.3, 0.3)
 
 @onready var _background: ColorRect = $Background
 @onready var _floors: TileMapLayer = $Floors
@@ -161,12 +162,16 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.flip_h = hero.facing.x < 0
 	if not animation_locked:
 		_play_hero(hero_animation(hero))
+	# Placeholder death feedback until Developer B's glitch effect plays on hero_died.
+	_hero.modulate = DEAD_TINT if state.hero_dead else Color.WHITE
 
 
 ## Animation name for the hero state (contract 7.3 names).
 static func hero_animation(hero: SimHero) -> StringName:
 	if hero.progress > 0:
 		return &"climb" if hero.dir.y != 0 else &"walk"
+	if hero.hold_ticks > 0:
+		return &"hold"
 	return &"idle"
 
 

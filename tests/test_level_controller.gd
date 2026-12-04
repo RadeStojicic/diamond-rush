@@ -170,3 +170,26 @@ func test_diamond_and_completion_signals() -> void:
 	assert_eq(got, [["diamond", Vector2i(2, 1), 1, 1], ["exit", Vector2i(3, 1)], ["done", "room1"]], "signals in order")
 	assert_eq(level.get_diamonds(), Vector2i(1, 1), "get_diamonds")
 	_free_level(level)
+
+
+func test_death_freezes_then_rewinds() -> void:
+	var level := _make_level()
+	level.load_room("room1")
+	var start := level.get_hero_cell()
+	level.state = LevelLoader.parse("tiny", "###\n#O#\n#-#\n#P#\n###").state
+	var got: Array = []
+	var on_died := func(cause: String) -> void: got.append(["died", cause])
+	var on_rewound := func(cell: Vector2i) -> void: got.append(["rewound", cell])
+	EventBus.hero_died.connect(on_died)
+	EventBus.rewound.connect(on_rewound)
+	for i in 1 + Consts.STEP_TICKS:
+		level.run_tick(SimInput.new())
+	assert_eq(got, [["died", "crushed"]], "hero_died")
+	level._process(Consts.DEATH_FX_TIME * 0.5)
+	assert_true(level.state.hero_dead, "still frozen during the effect")
+	level._process(Consts.DEATH_FX_TIME * 0.6)
+	EventBus.hero_died.disconnect(on_died)
+	EventBus.rewound.disconnect(on_rewound)
+	assert_eq(got, [["died", "crushed"], ["rewound", start]], "rewound after DEATH_FX_TIME")
+	assert_true(not level.state.hero_dead, "alive again")
+	_free_level(level)

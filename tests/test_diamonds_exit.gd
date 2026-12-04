@@ -33,7 +33,7 @@ func test_entering_a_diamond_collects_it() -> void:
 
 
 func test_last_diamond_opens_every_exit() -> void:
-	var s := _state("#######\n#P**-X#\n#X----#\n#######")
+	var s := _state("#######\n#P**-X#\n#X##--#\n#######")
 	var events := _walk_right(s, 1 + Consts.STEP_TICKS)
 	assert_eq(s.diamonds_collected, 2, "both collected")
 	assert_true(s.exit_open, "exit open")
