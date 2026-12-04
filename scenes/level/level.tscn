@@ -1,3 +1,43 @@
 [gd_scene format=3 uid="uid://j5io2mhwmscm"]
 
-[node name="Level" type="Node2D" unique_id=1483216758]
+[ext_resource type="Script" uid="uid://dm7sgbvpbi4q4" path="res://scripts/level/level_controller.gd" id="1_ctrl"]
+[ext_resource type="Script" uid="uid://b3jw82kkcpxjt" path="res://scripts/level/level_renderer.gd" id="2_rend"]
+[ext_resource type="Script" uid="uid://dq6f37q5onice" path="res://scripts/level/debug_grid.gd" id="3_grid"]
+[ext_resource type="Script" uid="uid://em0jwg2tlffm" path="res://scripts/level/camera_rig.gd" id="4_cam"]
+
+[node name="Level" type="Node2D"]
+process_mode = 1
+texture_filter = 1
+script = ExtResource("1_ctrl")
+
+[node name="World" type="Node2D" parent="."]
+script = ExtResource("2_rend")
+
+[node name="Background" type="ColorRect" parent="World"]
+mouse_filter = 2
+color = Color(0.09, 0.07, 0.05, 1)
+
+[node name="Floors" type="TileMapLayer" parent="World"]
+
+[node name="Terrain" type="TileMapLayer" parent="World"]
+
+[node name="Objects" type="Node2D" parent="World"]
+
+[node name="Hero" type="AnimatedSprite2D" parent="World"]
+
+[node name="DebugGrid" type="Node2D" parent="World"]
+visible = false
+script = ExtResource("3_grid")
+
+[node name="CameraRig" type="Camera2D" parent="."]
+script = ExtResource("4_cam")
+
+[node name="DebugHud" type="CanvasLayer" parent="."]
+layer = 50
+visible = false
+
+[node name="Label" type="Label" parent="DebugHud"]
+offset_left = 12.0
+offset_top = 8.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4

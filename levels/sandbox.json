@@ -1,0 +1,6 @@
+{
+  "theme": "jungle",
+  "chambers": [
+    { "x": 8, "y": 3, "size": 7 }
+  ]
+}

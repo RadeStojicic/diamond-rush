@@ -1,0 +1,187 @@
+class_name HeroRules
+extends RefCounted
+## Hero movement: turning in place, walking, blocking, cutting vines (Plan A block 1 and 2.1).
+##
+## - 4 directions, no gravity. A new step starts only when the previous one is finished.
+## - Standing still, a new direction first turns the hero in place (HERO_TURN_TICKS); holding walks.
+## - Changing direction while walking (the step finishes this tick) is immediate, no turn.
+## - Holding a key walks without a pause between cells.
+## - One move pressed while busy is remembered and used next (it wins over the held key once).
+## - Walls, objects and a closed exit block: the hero only turns to face them.
+## - Vines can be entered; they disappear one tick after the hero enters (dirt_cut).
+## - Entering a diamond collects it; the last diamond opens every exit (exit_opened).
+## - Finishing a step on an open exit completes the level; the hero takes no more input.
+## - Boulders can be pushed left/right after a short charge (see _push_attempt).
+## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
+##   the hero takes no input until it is done.
+
+## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
+const C := preload("res://scripts/autoload/consts.gd")
+
+
+static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	if state.hero_dead:
+		return
+	_apply_pending_cut(state, events)
+	if state.rot_chamber >= 0:
+		# Waiting for a chamber rotation: no input (RotationRules).
+		hero.buffered = Vector2i.ZERO
+		hero.push_charge = C.PUSH_CHARGE_TICKS
+		return
+
+	if input.pressed != Vector2i.ZERO:
+		hero.buffered = input.pressed
+
+	var walking := false
+	if hero.progress > 0:
+		hero.progress -= 1
+		if hero.progress > 0:
+			return
+		walking = true  # the step finished this tick; the next one may start right away
+		if state.exit_open and state.get_floor(hero.cell) == SimTypes.Floor.EXIT and not state.completed:
+			state.completed = true
+			events.append({ "type": "room_completed" })
+		elif RotationRules.try_request(state):
+			hero.buffered = Vector2i.ZERO
+			return
+
+	if state.completed:
+		return
+
+	if hero.turn_ticks > 0:
+		hero.turn_ticks -= 1
+		if hero.turn_ticks > 0:
+			return
+
+	var want := hero.buffered if hero.buffered != Vector2i.ZERO else input.dir
+	hero.buffered = Vector2i.ZERO
+	if want == Vector2i.ZERO:
+		hero.push_charge = C.PUSH_CHARGE_TICKS  # an idle tick restores the wait
+		return
+
+	if want != hero.facing:
+		hero.facing = want
+		events.append({ "type": "hero_turned", "dir": want })
+		if not walking:
+			hero.turn_ticks = SimTypes.HERO_TURN_TICKS
+			hero.push_charge = C.PUSH_CHARGE_TICKS
+			return
+
+	var to := hero.cell + want
+	var target := state.object_at(to)
+	if target != null and target.kind == SimTypes.Kind.BOULDER:
+		_push_attempt(state, target, want, events)
+		return
+	hero.push_charge = C.PUSH_CHARGE_TICKS
+	if can_enter(state, to):
+		_start_step(state, to, want, events)
+
+
+## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
+## open for objects and the boulder at rest. The charge counts down while pushing and the boulder
+## moves on the PUSH_CHARGE_TICKS-th attempt in a row; it stays empty while the key is held,
+## so the next pushes need no wait. Boulder and hero move in the same tick.
+static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var behind := boulder.cell + dir
+	if dir.y != 0 or boulder.progress > 0 or not GravityRules.is_open(state, behind):
+		hero.push_charge = C.PUSH_CHARGE_TICKS
+		return
+	hero.push_charge = maxi(hero.push_charge - 1, 0)
+	hero.pushing = true  # shows the push animation while charging
+	if hero.push_charge > 0:
+		return
+	var from := boulder.cell
+	state.move_object(boulder, behind)
+	boulder.dir = dir
+	boulder.progress = C.STEP_TICKS
+	boulder.fall_count = 0  # pushed, not falling: falls only once the slide ends with nothing below
+	boulder.wobble = 0
+	boulder.roll_dir = 0
+	boulder.moved_this_tick = true
+	events.append({ "type": "boulder_pushed", "from": from, "to": behind })
+	_start_step(state, from, dir, events)
+	hero.pushing = true
+
+
+## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object
+## except a diamond (which is collected).
+static func can_enter(state: SimState, cell: Vector2i) -> bool:
+	if not state.in_bounds(cell):
+		return false
+	if state.get_terrain(cell) == SimTypes.Terrain.WALL:
+		return false
+	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
+		return false
+	var obj := state.object_at(cell)
+	return obj == null or obj.kind == SimTypes.Kind.DIAMOND
+
+
+## Standing still under a resting boulder: count HOLD_TICKS (2 s), then the hero is crushed.
+## Any step resets the count. Runs after the hero has moved this tick.
+static func update_hold(state: SimState, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	if state.hero_dead or state.completed:
+		return
+	var above := state.object_at(hero.cell + SimTypes.UP)
+	var held := hero.progress == 0 and above != null \
+		and above.kind == SimTypes.Kind.BOULDER and above.progress == 0
+	if not held:
+		hero.hold_ticks = 0
+		return
+	hero.hold_ticks += 1
+	if hero.hold_ticks >= C.HOLD_TICKS:
+		kill_hero(state, "crushed", events)
+
+
+## Marks the hero dead; the sim freezes until the controller rewinds. Cause: "crushed" | "snake".
+static func kill_hero(state: SimState, cause: String, events: Array[Dictionary]) -> void:
+	if state.hero_dead:
+		return
+	state.hero_dead = true
+	state.death_cause = cause
+	events.append({ "type": "hero_died", "cause": cause })
+
+
+## Removes a diamond, counts it and opens the exits after the last one.
+## Shared with the gravity rules (a falling diamond that reaches the hero is collected too).
+static func collect_diamond(state: SimState, diamond: SimObject, events: Array[Dictionary]) -> void:
+	var cell := diamond.cell
+	state.remove_object(diamond)
+	state.diamonds_collected += 1
+	events.append({ "type": "diamond_collected", "cell": cell,
+		"collected": state.diamonds_collected, "total": state.diamonds_total })
+	if state.diamonds_collected >= state.diamonds_total and not state.exit_open:
+		state.exit_open = true
+		for i in state.floors.size():
+			if state.floors[i] == SimTypes.Floor.EXIT:
+				events.append({ "type": "exit_opened", "cell": state.cell_at(i) })
+
+
+static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var from := hero.cell
+	var diamond := state.object_at(to)
+	hero.cell = to
+	hero.dir = dir
+	hero.progress = C.STEP_TICKS
+	hero.pushing = false
+	hero.on_rot_block_used = false  # stepping off a rotation block re-arms it
+	events.append({ "type": "hero_moved", "from": from, "to": to })
+	if diamond != null and diamond.kind == SimTypes.Kind.DIAMOND:
+		collect_diamond(state, diamond, events)
+	if state.get_terrain(to) == SimTypes.Terrain.DIRT:
+		hero.has_pending_cut = true
+		hero.pending_cut = to
+
+
+static func _apply_pending_cut(state: SimState, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	if not hero.has_pending_cut:
+		return
+	hero.has_pending_cut = false
+	if state.get_terrain(hero.pending_cut) == SimTypes.Terrain.DIRT:
+		state.set_terrain(hero.pending_cut, SimTypes.Terrain.NONE)
+		events.append({ "type": "dirt_cut", "cell": hero.pending_cut })
+

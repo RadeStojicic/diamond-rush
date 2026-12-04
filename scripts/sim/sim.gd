@@ -1,0 +1,34 @@
+class_name Sim
+extends RefCounted
+## One simulation tick (20 Hz). Pure: changes the SimState and returns events, never touches nodes.
+##
+## Fixed rule order: objects (gravity), then the hero (movement, then the hold timer),
+## then snakes. Once the hero is dead the sim is frozen until the controller rewinds.
+##
+## Events are Dictionaries with a "type" named after the EventBus signal they become:
+##   { type: "hero_moved",  from: Vector2i, to: Vector2i }
+##   { type: "hero_turned", dir: Vector2i }
+##   { type: "dirt_cut",    cell: Vector2i }
+##   { type: "boulder_pushed", from: Vector2i, to: Vector2i }
+##   { type: "diamond_collected", cell: Vector2i, collected: int, total: int }
+##   { type: "exit_opened", cell: Vector2i }       (one per exit tile)
+##   { type: "room_completed" }                    (controller adds the room id)
+##   { type: "object_landed", cell: Vector2i, kind: SimTypes.Kind }
+##   { type: "hero_died",   cause: String }        ("crushed" | "snake")
+##   { type: "snake_killed", cell: Vector2i }
+##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
+## LevelController is the only place that turns them into EventBus signals (contract 7.2).
+## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
+
+
+static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	if state.hero_dead or state.rot_ready:
+		return events
+	state.tick += 1
+	GravityRules.tick(state, events)
+	HeroRules.tick(state, input, events)
+	HeroRules.update_hold(state, events)
+	SnakeRules.tick(state, events)
+	RotationRules.update(state, events)
+	return events

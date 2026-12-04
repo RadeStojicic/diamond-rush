@@ -1,0 +1,403 @@
+class_name LevelController
+extends Node2D
+## Root of level.tscn. Owns the SimState, offers the LevelAPI (contract 7.4) and is the only
+## place that emits EventBus signals for the core. Runs Sim.tick at Consts.TICK_HZ and draws the
+## state every frame, interpolated between ticks.
+##
+## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room,
+## F7 rotation sandbox level.
+
+## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
+@export var autoload_room := ""
+## Show the debug info text (debug builds only). F1 toggles the cell-coordinate grid.
+@export var show_debug_hud := false
+
+const FLY_SPEED := 900.0  # px/s
+## After a long frame (loading, debugger break) at most this many ticks are caught up, the rest dropped.
+const MAX_TICKS_PER_FRAME := 5
+## Undo snapshots kept (Plan A section 7); the oldest is dropped beyond this.
+const MAX_UNDO := 300
+## Camera shake when a boulder lands on screen.
+const LAND_SHAKE_PX := 3.0
+const LAND_SHAKE_TIME := 0.15
+## Gentle camera shake while a rotation block glows (Plan A 6.1).
+const ROT_SHAKE_PX := 2.0
+## Debug level with a rotation chamber (F7).
+const SANDBOX_ROOM := "sandbox"
+
+enum RotPhase { NONE, WARNING, TURNING }
+
+var state: SimState = null
+var room_id := ""
+## Last load error, "" if the last load_room() succeeded.
+var last_error := ""
+
+var _initial: SimState = null
+var _undo_stack: Array[SimState] = []
+var _input_enabled := true
+var _anim_locked := false
+## Debug camera fly mode (F2): the hero gets no input while the camera flies.
+var _fly_mode := false
+var _fly_point := Vector2.ZERO
+var _grid_visible := false
+var _pending_room := ""
+var _tick_acc := 0.0
+var _input := InputReader.new()
+var _death_timer := 0.0
+var _rot_phase := RotPhase.NONE
+var _rot_time := 0.0
+
+@onready var _world: LevelRenderer = $World
+@onready var _camera: CameraRig = $CameraRig
+@onready var _debug_hud: CanvasLayer = $DebugHud
+@onready var _debug_label: Label = $DebugHud/Label
+
+
+func _ready() -> void:
+	_debug_hud.visible = show_debug_hud and OS.is_debug_build()
+	if not _pending_room.is_empty():
+		load_room(_pending_room)
+	elif not autoload_room.is_empty():
+		load_room(autoload_room)
+
+
+func _process(delta: float) -> void:
+	if state == null:
+		return
+	if _fly_mode:
+		var v := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size())
+	_advance(delta)
+	_world.animation_locked = _anim_locked
+	_world.draw(state, _tick_acc / Consts.TICK)
+	_camera.follow_exact = _fly_mode
+	_camera.target = _fly_point if _fly_mode else _world.hero_position()
+	if _grid_visible:
+		_world.set_debug_view(_camera.visible_rect())
+	if _debug_hud.visible:
+		_update_debug_label()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _input.handle_event(event):
+		return  # not marked handled: UI that listens for the same keys still gets them
+	if _input_enabled and not _fly_mode and not is_rotating():
+		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
+			undo()
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed(&"restart_room"):
+			restart_room()
+			get_viewport().set_input_as_handled()
+			return
+	if not OS.is_debug_build():
+		return
+	if event.is_action_pressed(&"debug_overlay"):
+		_grid_visible = not _grid_visible
+		_world.set_debug_visible(_grid_visible)
+	elif event.is_action_pressed(&"debug_reload"):
+		if not room_id.is_empty():
+			load_room(room_id)
+	elif event.is_action_pressed(&"debug_next_room"):
+		load_room(next_room(room_id, Consts.ROOMS, _level_file_exists))
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F7:
+		load_room(SANDBOX_ROOM)
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F2:
+		_fly_mode = not _fly_mode
+		_fly_point = _camera.position
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# ---- LevelAPI (contract 7.4) ----
+
+## Loads levels/<room_id>.txt (+ .json). On error keeps the current level and reports it.
+func load_room(p_room_id: String) -> void:
+	if not is_node_ready():
+		_pending_room = p_room_id
+		return
+	var result := LevelLoader.load_level(p_room_id)
+	if not result.ok():
+		last_error = result.error
+		push_error(result.error)
+		return
+	last_error = ""
+	room_id = p_room_id
+	_initial = result.state
+	state = _initial.duplicate_deep()
+	_undo_stack.clear()
+	_reset_timing()
+	_world.rebuild(state)
+	_camera.level_size = _world.level_size()
+	_snap_camera()
+	EventBus.room_loaded.emit(room_id)
+
+
+func get_hero_cell() -> Vector2i:
+	return state.hero.cell if state != null else Vector2i.ZERO
+
+
+## Centre of a cell in global coordinates (particles, HUD fly-to effects).
+func cell_to_global(cell: Vector2i) -> Vector2:
+	return _world.to_global((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE)
+
+
+## Node that holds the drawn level; Developer B can attach things that belong to the world here.
+func get_room_container() -> Node2D:
+	return _world
+
+
+func get_hero_node() -> Node2D:
+	return _world.hero_node()
+
+
+## Developer B turns player control off during intro/ending. Re-enabling also unlocks the animation.
+func set_input_enabled(enabled: bool) -> void:
+	_input_enabled = enabled
+	_input.clear()
+	if enabled:
+		_anim_locked = false
+
+
+func is_input_enabled() -> bool:
+	return _input_enabled
+
+
+## (collected, total)
+func get_diamonds() -> Vector2i:
+	if state == null:
+		return Vector2i.ZERO
+	return Vector2i(state.diamonds_collected, state.diamonds_total)
+
+
+## Same as the R key: back to the state the level was loaded in.
+func restart_room() -> void:
+	if _initial == null:
+		return
+	state = _initial.duplicate_deep()
+	_undo_stack.clear()
+	_reset_timing()
+	_world.draw(state, 0.0)
+	_snap_camera()
+	EventBus.room_restarted.emit(state.hero.cell)
+
+
+func is_ice_intact() -> bool:
+	return state != null and state.count_objects(SimTypes.Kind.ICE) > 0
+
+
+## Plays a hero animation; while input is disabled the core will not replace it.
+func play_hero_animation(anim: String) -> void:
+	var hero := _world.hero_node()
+	if hero.sprite_frames.has_animation(anim):
+		hero.play(anim)
+		_anim_locked = not _input_enabled
+
+
+## Runs exactly one simulation tick with the given input and emits its events.
+## Used by the frame loop; tests call it directly.
+func run_tick(input: SimInput) -> void:
+	# Snapshot only on ticks where the hero could start a step (copying every tick is wasteful).
+	var before: SimState = state.duplicate_deep() if _may_step(input) else null
+	var events := Sim.tick(state, input)
+	if before != null and events.any(_is_hero_step):
+		_push_undo(before)
+	_emit(events)
+
+
+## Z: back to the state before the last hero step (a turn in place is not a step).
+## Ignored while dead, after completion or when the stack is empty.
+func undo() -> void:
+	if state == null or _undo_stack.is_empty() or state.hero_dead or state.completed:
+		return
+	_restore(_undo_stack.pop_back())
+	EventBus.undo_performed.emit(state.hero.cell)
+
+
+## A chamber rotation is requested, glowing or turning (undo and restart wait for it).
+func is_rotating() -> bool:
+	return _rot_phase != RotPhase.NONE or (state != null and state.rot_chamber >= 0)
+
+
+func get_undo_depth() -> int:
+	return _undo_stack.size()
+
+
+## F6: the next room in `rooms` (cyclic) whose level file exists, or `current` if there is none.
+static func next_room(current: String, rooms: Array, exists: Callable) -> String:
+	var start := rooms.find(current)
+	for k in range(1, rooms.size() + 1):
+		var candidate: String = rooms[(start + k) % rooms.size()]
+		if exists.call(candidate):
+			return candidate
+	return current
+
+
+# ---- internals ----
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_input.clear()  # key releases are not delivered while the window is in the background
+
+
+static func _level_file_exists(id: String) -> bool:
+	return FileAccess.file_exists(LevelLoader.LEVELS_DIR.path_join(id + ".txt"))
+
+func _advance(delta: float) -> void:
+	if state.hero_dead:
+		# Frozen for DEATH_FX_TIME so Developer B can play the glitch, then rewind.
+		_death_timer -= delta
+		if _death_timer <= 0.0:
+			_rewind_after_death()
+		return
+	if _rot_phase != RotPhase.NONE:
+		_advance_rotation(delta)
+		return
+	_tick_acc += delta
+	var ticks := 0
+	while _tick_acc >= Consts.TICK:
+		_tick_acc -= Consts.TICK
+		ticks += 1
+		if ticks > MAX_TICKS_PER_FRAME:
+			_tick_acc = 0.0
+			break
+		run_tick(_read_input())
+		if _rot_phase != RotPhase.NONE:
+			_tick_acc = 0.0  # the sim is frozen until the chamber has turned
+			break
+
+
+## Warning glow (ROT_WARN_TIME), then the chamber turns (ROT_TIME), then the data is rotated.
+func _advance_rotation(delta: float) -> void:
+	var clockwise := state.rot_clockwise
+	if _rot_phase == RotPhase.WARNING:
+		_rot_time -= delta
+		if _rot_time > 0.0:
+			return
+		_rot_phase = RotPhase.TURNING
+		_rot_time = 0.0
+		_world.begin_rotation(state, state.chambers[state.rot_chamber])
+		EventBus.rotation_started.emit(clockwise)
+		return
+	_rot_time += delta
+	var k := clampf(_rot_time / Consts.ROT_TIME, 0.0, 1.0)
+	_world.set_rotation_angle(smoothstep(0.0, 1.0, k) * PI * 0.5 * (1.0 if clockwise else -1.0))
+	if k < 1.0:
+		return
+	RotationRules.apply(state)
+	_world.end_rotation()
+	_rot_phase = RotPhase.NONE
+	_rot_time = 0.0
+	EventBus.rotation_finished.emit(clockwise)
+
+
+func _read_input() -> SimInput:
+	_input.drop_released(Input.is_action_pressed)
+	var input := _input.read()
+	if not _input_enabled or _fly_mode:
+		return SimInput.new()
+	return input
+
+
+func _reset_timing() -> void:
+	_tick_acc = 0.0
+	_death_timer = 0.0
+	_rot_phase = RotPhase.NONE
+	_rot_time = 0.0
+	_world.end_rotation()
+	_input.clear()
+
+
+## After a death: go back DEATH_REWIND_MOVES hero steps (or to the oldest snapshot / the level
+## start if there are fewer). No lives, no game over (Plan A section 7).
+func _rewind_after_death() -> void:
+	var target: SimState = null
+	for i in Consts.DEATH_REWIND_MOVES:
+		if _undo_stack.is_empty():
+			break
+		target = _undo_stack.pop_back()
+	_restore(target if target != null else _initial.duplicate_deep())
+	EventBus.rewound.emit(state.hero.cell)
+
+
+## Makes `snapshot` the live state and redraws it. The hero is put at rest (no half-finished step
+## or turn), so a restored state never slides in from somewhere else.
+func _restore(snapshot: SimState) -> void:
+	state = snapshot
+	state.hero.progress = 0
+	state.hero.turn_ticks = 0
+	state.hero.buffered = Vector2i.ZERO
+	_reset_timing()
+	_world.draw(state, 0.0)
+
+
+func _may_step(input: SimInput) -> bool:
+	var hero := state.hero
+	if state.hero_dead or state.completed or state.rot_chamber >= 0 or hero.progress > 1 or hero.turn_ticks > 1:
+		return false
+	return input.dir != Vector2i.ZERO or input.pressed != Vector2i.ZERO or hero.buffered != Vector2i.ZERO
+
+
+static func _is_hero_step(e: Dictionary) -> bool:
+	return e["type"] == "hero_moved"
+
+
+func _push_undo(snapshot: SimState) -> void:
+	_undo_stack.push_back(snapshot)
+	if _undo_stack.size() > MAX_UNDO:
+		_undo_stack.pop_front()
+
+
+## Sim events -> EventBus signals (names and parameters exactly as contract 7.2).
+func _emit(events: Array[Dictionary]) -> void:
+	for e in events:
+		match e["type"]:
+			"hero_moved":
+				EventBus.hero_moved.emit(e["from"], e["to"])
+			"hero_turned":
+				EventBus.hero_turned.emit(e["dir"])
+			"dirt_cut":
+				EventBus.dirt_cut.emit(e["cell"])
+			"boulder_pushed":
+				EventBus.boulder_pushed.emit(e["from"], e["to"])
+			"diamond_collected":
+				EventBus.diamond_collected.emit(e["cell"], e["collected"], e["total"])
+			"exit_opened":
+				EventBus.exit_opened.emit(e["cell"])
+			"room_completed":
+				EventBus.room_completed.emit(room_id)
+			"object_landed":
+				var cell: Vector2i = e["cell"]
+				EventBus.object_landed.emit(cell, e["kind"])
+				if e["kind"] == SimTypes.Kind.BOULDER and _camera.visible_rect().has_point((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE):
+					_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"snake_killed":
+				EventBus.snake_killed.emit(e["cell"])
+			"hero_died":
+				_death_timer = Consts.DEATH_FX_TIME
+				EventBus.hero_died.emit(e["cause"])
+			"rotation_ready":
+				_rot_phase = RotPhase.WARNING
+				_rot_time = Consts.ROT_WARN_TIME
+				_camera.shake(ROT_SHAKE_PX, Consts.ROT_WARN_TIME)
+				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
+			_:
+				push_warning("unhandled sim event: %s" % e)
+
+
+func _snap_camera() -> void:
+	_fly_point = _world.hero_position()
+	_camera.target = _fly_point
+	_camera.snap_to_target()
+	_fly_point = _camera.position
+
+
+func _update_debug_label() -> void:
+	var view := _camera.view_size()
+	var status := "COMPLETED" if state.completed else ("exit OPEN" if state.exit_open else "exit closed")
+	if is_rotating():
+		status += "  ROTATING"
+	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F7 sandbox   F11 fullscreen" % [
+		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total, status,
+		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]
