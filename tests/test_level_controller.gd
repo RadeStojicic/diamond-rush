@@ -75,12 +75,13 @@ func test_renderer_draws_terrain_floors_and_objects() -> void:
 	var terrain := renderer.terrain_layer()
 	assert_eq(renderer.terrain_tile_name(Vector2i(0, 1)), "wall", "wall with a wall above")
 	assert_eq(renderer.terrain_tile_name(Vector2i(1, 0)), "wall_top", "top row: grassy wall top")
-	assert_eq(renderer.terrain_tile_name(Vector2i(6, 32)), "wall_note", "message wall r1_msg_cut")
-	assert_eq(renderer.terrain_tile_name(Vector2i(1, 1)), "bush", "vines are bushes")
+	assert_eq(renderer.terrain_tile_name(Vector2i(9, 21)), "wall_note", "message wall r1_msg_cut")
+	assert_eq(renderer.terrain_tile_name(Vector2i(9, 22)), "bush", "vines are bushes")
+	assert_eq(renderer.terrain_tile_name(Vector2i(7, 6)), "secret", "secret wall in room1: a cracked wall")
 	for i in s.terrain.size():
 		var cell := s.cell_at(i)
 		var drawn := terrain.get_cell_source_id(cell) != -1
-		if drawn != (s.terrain[i] != SimTypes.Terrain.NONE):
+		if drawn != (s.terrain[i] != SimTypes.Terrain.NONE or s.hidden[i] != 0):  # hidden rooms look like rock
 			assert_true(false, "terrain cell %s drawn=%s" % [cell, drawn])
 			break
 	var gate := level.get_node_or_null("World/Facade/Gate") as Sprite2D

@@ -448,6 +448,15 @@ func _emit(events: Array[Dictionary]) -> void:
 			"ice_broken":
 				_camera.shake(LAND_SHAKE_PX * 2.0, LAND_SHAKE_TIME * 2.0)
 				EventBus.ice_broken.emit(e["cell"])
+			"chest_opened":
+				# No EventBus signal yet (proposed to Developer B for the next sync); the diamonds
+				# inside still reach the HUD through the diamond_collected events that follow.
+				_world.show_chest_burst(e["cell"], e["diamonds"], e["kind"] == SimTypes.Kind.CHEST_BLUE)
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"secret_found":
+				# No EventBus signal yet (proposed to Developer B for the next sync).
+				_world.show_secret_reveal(e["cells"])
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 			"final_diamond_touched":
 				set_input_enabled(false)  # Plan A 5.3: the ending takes over (Developer B)
 				EventBus.final_diamond_touched.emit()

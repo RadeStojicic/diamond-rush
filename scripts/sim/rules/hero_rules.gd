@@ -14,6 +14,9 @@ extends RefCounted
 ## - The big diamond blocks until every diamond is collected; finishing a step on it ends the
 ##   game (final_diamond_touched) and the hero takes no more input.
 ## - Boulders can be pushed left/right after a short charge (see _push_attempt).
+## - Walking into a closed chest opens it (chest_opened): a gold chest gives GOLD_CHEST_DIAMONDS,
+##   a blue chest the room's main diamond. Chests stay solid, open or not.
+## - Walking into a secret wall opens the whole connected passage (secret_found).
 ## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
 ##   the hero takes no input until it is done.
 
@@ -79,6 +82,10 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	var target := state.object_at(to)
 	if target != null and target.kind == SimTypes.Kind.BOULDER:
 		_push_attempt(state, target, want, events)
+		return
+	if target != null and is_chest(target.kind):
+		hero.push_charge = C.PUSH_CHARGE_TICKS
+		open_chest(state, target, events)
 		return
 	hero.push_charge = C.PUSH_CHARGE_TICKS
 	if can_enter(state, to):
@@ -158,6 +165,52 @@ static func kill_hero(state: SimState, cause: String, events: Array[Dictionary])
 static func collect_diamond(state: SimState, diamond: SimObject, events: Array[Dictionary]) -> void:
 	var cell := diamond.cell
 	state.remove_object(diamond)
+	_count_diamond(state, cell, events)
+
+
+static func is_chest(kind: SimTypes.Kind) -> bool:
+	return kind == SimTypes.Kind.CHEST_GOLD or kind == SimTypes.Kind.CHEST_BLUE
+
+
+static func is_chest_open(chest: SimObject) -> bool:
+	return chest.data.get("open", false)
+
+
+## Opens a closed chest and counts what is inside (one diamond_collected per diamond).
+static func open_chest(state: SimState, chest: SimObject, events: Array[Dictionary]) -> void:
+	if is_chest_open(chest):
+		return
+	chest.data["open"] = true
+	var count := SimTypes.GOLD_CHEST_DIAMONDS if chest.kind == SimTypes.Kind.CHEST_GOLD else SimTypes.BLUE_CHEST_DIAMONDS
+	events.append({ "type": "chest_opened", "cell": chest.cell, "kind": chest.kind, "diamonds": count })
+	for i in count:
+		_count_diamond(state, chest.cell, events)
+
+
+## Opens every secret-wall cell connected to `cell` (4 directions) at once and uncovers the hidden
+## room behind it. The event lists every cell that stops looking like rock.
+static func reveal_secret(state: SimState, cell: Vector2i, events: Array[Dictionary]) -> void:
+	var found: Array[Vector2i] = []
+	var queue: Array[Vector2i] = [cell]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		if not state.in_bounds(c):
+			continue
+		var secret := state.get_terrain(c) == SimTypes.Terrain.SECRET
+		var hidden := state.is_hidden(c)
+		if not secret and not hidden:
+			continue
+		if secret:
+			state.set_terrain(c, SimTypes.Terrain.NONE)
+		state.hidden[state.index(c)] = 0
+		found.append(c)
+		for d in SimTypes.DIRS:
+			queue.append(c + d)
+	if not found.is_empty():
+		events.append({ "type": "secret_found", "cell": cell, "cells": found })
+
+
+static func _count_diamond(state: SimState, cell: Vector2i, events: Array[Dictionary]) -> void:
 	state.diamonds_collected += 1
 	events.append({ "type": "diamond_collected", "cell": cell,
 		"collected": state.diamonds_collected, "total": state.diamonds_total })
@@ -180,6 +233,8 @@ static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Ar
 	events.append({ "type": "hero_moved", "from": from, "to": to })
 	if diamond != null and diamond.kind == SimTypes.Kind.DIAMOND:
 		collect_diamond(state, diamond, events)
+	if state.get_terrain(to) == SimTypes.Terrain.SECRET:
+		reveal_secret(state, to, events)
 	if state.get_terrain(to) == SimTypes.Terrain.DIRT:
 		hero.has_pending_cut = true
 		hero.pending_cut = to

@@ -24,6 +24,11 @@ const TALL_VARIANTS := 4
 const COL_WALL := 0
 const COL_NOTE := COL_WALL + WALL_VARIANTS
 const COL_BUSH := COL_NOTE + NOTE_VARIANTS
+## Secret wall: a wall with a faint crack (square column; in SRC_TALL the column after the tops).
+const COL_SECRET := COL_BUSH + BUSH_VARIANTS
+const COL_SECRET_TOP := TALL_VARIANTS
+## How dark the crack is (1 = invisible). Players should be able to spot it, barely.
+const CRACK_SHADE := 0.62
 const FLOOR_VARIANTS := 2
 
 ## Diamond shine: frames 1-3 are short, the last one is the long pause between glints.
@@ -44,6 +49,8 @@ var boulders: Array[Texture2D] = []
 var diamond_frames: Array[Texture2D] = []
 var snake_frames: Array[Texture2D] = []
 var snake_squashed: Texture2D
+## The cracked wall picture (the secret passage crumbling when found).
+var secret_wall: Texture2D
 ## Scale for object sprites: ART_SCALE for 96 px art, 1.0 for 48 px placeholders.
 var boulder_scale := 1.0
 var diamond_scale := 1.0
@@ -121,6 +128,10 @@ func _build(p_theme: String) -> void:
 	square.append_array(walls)
 	square.append_array(notes)
 	square.append_array(bushes)
+	var cracked := cracked_copy(walls[1 % walls.size()], 0)
+	square.append(cracked)
+	secret_wall = ImageTexture.create_from_image(cracked)
+	tops.append(cracked_copy(tops[0], TALL_RISE))
 	_add_strip(terrain_set, SRC_SQUARE, square, Vector2i(SOURCE, SOURCE), 0)
 	_add_strip(terrain_set, SRC_TALL, tops, Vector2i(SOURCE, SOURCE + TALL_RISE), TALL_RISE / 2)
 
@@ -178,6 +189,28 @@ static func _object_frames(names: Array) -> Array[Texture2D]:
 
 static func _load(path: String) -> Texture2D:
 	return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
+
+## A copy of a wall picture with a thin jagged crack (2x2 px art pixels), `top` px below its top.
+static func cracked_copy(img: Image, top: int) -> Image:
+	var copy := img.duplicate() as Image
+	if copy.is_compressed():
+		copy.decompress()
+	copy.convert(Image.FORMAT_RGBA8)
+	# A path of art pixels from the upper middle down to the lower left, with a short branch.
+	var path: Array[Vector2i] = [Vector2i(26, 10), Vector2i(25, 12), Vector2i(25, 14), Vector2i(24, 16),
+		Vector2i(22, 18), Vector2i(22, 20), Vector2i(21, 22), Vector2i(19, 24), Vector2i(18, 26),
+		Vector2i(18, 28), Vector2i(17, 30), Vector2i(15, 32), Vector2i(14, 34),
+		Vector2i(24, 22), Vector2i(26, 23), Vector2i(28, 25), Vector2i(29, 27)]
+	for p in path:
+		for step in 2:
+			for dy in 2:
+				for dx in 2:
+					var px := Vector2i(p.x * 2 + dx, p.y * 2 + step * 2 + dy + top)
+					if px.x < copy.get_width() and px.y < copy.get_height():
+						var c := copy.get_pixelv(px)
+						copy.set_pixelv(px, Color(c.r * CRACK_SHADE, c.g * CRACK_SHADE, c.b * CRACK_SHADE, c.a))
+	return copy
 
 
 static func _upscale(img: Image) -> Image:

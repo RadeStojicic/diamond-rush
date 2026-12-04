@@ -22,6 +22,8 @@ const ROLL_RADIANS_PER_PX := 2.0 / Consts.TILE
 const SQUASHED_TIME := 1.5
 const GATE_FLASH := Color(2, 2, 2)
 const GATE_FLASH_TIME := 0.4
+const REVEAL_TIME := 0.45
+const CHEST_BURST_TIME := 0.9
 
 @onready var _background: ColorRect = $Background
 @onready var _facade: Node2D = $Facade
@@ -35,6 +37,7 @@ const GATE_FLASH_TIME := 0.4
 
 var _sprites: Dictionary[int, Sprite2D] = {}
 var _drawn_terrain := PackedByteArray()
+var _drawn_hidden := PackedByteArray()
 var _drawn_floors := PackedByteArray()
 var _drawn_exit_open := false
 var _art: ThemeArt = null
@@ -73,6 +76,7 @@ func rebuild(state: SimState) -> void:
 	_terrain.clear()
 	_floors.clear()
 	_drawn_terrain = PackedByteArray()
+	_drawn_hidden = PackedByteArray()
 	_drawn_floors = PackedByteArray()
 	_level_size = Vector2(state.width, state.height) * Consts.TILE
 	_background.size = _level_size
@@ -109,14 +113,17 @@ func gate_center() -> Variant:
 	return _facade.position + (_gate.position + _gate.get_rect().size * 0.5) * _facade.scale
 
 
-## Which picture a terrain cell shows: "wall", "wall_note", "wall_top", "bush" or "" (tests, debug).
+## Which picture a terrain cell shows: "wall", "wall_note", "wall_top", "bush", "secret",
+## "secret_top" or "" (tests, debug).
 func terrain_tile_name(cell: Vector2i) -> String:
 	var source := _terrain.get_cell_source_id(cell)
 	if source == -1:
 		return ""
-	if source == ThemeArt.SRC_TALL:
-		return "wall_top"
 	var col := _terrain.get_cell_atlas_coords(cell).x
+	if source == ThemeArt.SRC_TALL:
+		return "secret_top" if col == ThemeArt.COL_SECRET_TOP else "wall_top"
+	if col == ThemeArt.COL_SECRET:
+		return "secret"
 	if col >= ThemeArt.COL_BUSH:
 		return "bush"
 	return "wall_note" if col >= ThemeArt.COL_NOTE else "wall"
@@ -139,6 +146,46 @@ func show_squashed_snake(cell: Vector2i) -> void:
 	tween.tween_interval(SQUASHED_TIME * 0.6)
 	tween.tween_property(sprite, "modulate:a", 0.0, SQUASHED_TIME * 0.4)
 	tween.tween_callback(sprite.queue_free)
+
+
+## One-off: the cracked walls of a found secret passage crumble away (secret_found).
+func show_secret_reveal(cells: Array) -> void:
+	if _art == null or _art.secret_wall == null:
+		return
+	for c: Vector2i in cells:
+		var sprite := Sprite2D.new()
+		sprite.texture = _art.secret_wall
+		sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
+		sprite.position = (Vector2(c) + Vector2(0.5, 0.5)) * Consts.TILE
+		_effects.add_child(sprite)
+		var tween := sprite.create_tween().set_parallel()
+		tween.tween_property(sprite, "modulate:a", 0.0, REVEAL_TIME)
+		tween.tween_property(sprite, "scale", sprite.scale * 1.15, REVEAL_TIME)
+		tween.chain().tween_callback(sprite.queue_free)
+
+
+## One-off: the diamonds of an opened chest jump out and fade (chest_opened).
+func show_chest_burst(cell: Vector2i, count: int, big: bool) -> void:
+	if _art == null:
+		return
+	var start := (Vector2(cell) + Vector2(0.5, 0.3)) * Consts.TILE
+	for i in count:
+		var sprite := Sprite2D.new()
+		if big:
+			sprite.texture = PlaceholderArt.object_texture(SimTypes.Kind.BIG_DIAMOND)
+			sprite.scale = Vector2.ONE * 0.5
+		else:
+			sprite.texture = _art.diamond_frames[0]
+			sprite.scale = Vector2.ONE * _art.diamond_scale * 0.8
+		sprite.position = start
+		_effects.add_child(sprite)
+		var spread := (i - (count - 1) * 0.5) * Consts.TILE * 0.6
+		var tween := sprite.create_tween()
+		tween.tween_interval(i * 0.08)
+		tween.tween_property(sprite, "position", start + Vector2(spread, -Consts.TILE * 1.2), CHEST_BURST_TIME * 0.5) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_property(sprite, "modulate:a", 0.0, CHEST_BURST_TIME * 0.5)
+		tween.tween_callback(sprite.queue_free)
 
 
 ## Centre of the drawn hero in Level-local pixels (the camera target).
@@ -208,6 +255,7 @@ func begin_rotation(state: SimState, rect: Rect2i) -> void:
 			_rot_ids[obj.id] = true
 	# The layers lost these cells: draw them again (rotated) after end_rotation().
 	_drawn_terrain = PackedByteArray()
+	_drawn_hidden = PackedByteArray()
 	_drawn_floors = PackedByteArray()
 
 
@@ -245,27 +293,50 @@ static func slide_position(cell: Vector2i, dir: Vector2i, progress: int, alpha: 
 
 
 func _sync_terrain(state: SimState) -> void:
-	var full := _drawn_terrain.size() != state.terrain.size()
-	if not full and _drawn_terrain == state.terrain:
+	var full := _drawn_terrain.size() != state.terrain.size() or _drawn_hidden.size() != state.hidden.size()
+	if not full and _drawn_terrain == state.terrain and _drawn_hidden == state.hidden:
 		return
 	for i in state.terrain.size():
-		if full or _drawn_terrain[i] != state.terrain[i]:
+		if full or _drawn_terrain[i] != state.terrain[i] or _drawn_hidden[i] != state.hidden[i]:
 			var cell := state.cell_at(i)
 			_draw_terrain_cell(state, cell)
 			# a wall shows its grassy top only while the cell above is not a wall
 			if not full and state.in_bounds(cell + SimTypes.DOWN):
 				_draw_terrain_cell(state, cell + SimTypes.DOWN)
 	_drawn_terrain = state.terrain.duplicate()
+	_drawn_hidden = state.hidden.duplicate()
+
+
+## Walls, secret walls and unfound secret rooms all look like rock from outside: a wall under any
+## of them has no grassy top.
+static func _looks_like_wall(state: SimState, cell: Vector2i) -> bool:
+	if not state.in_bounds(cell):
+		return false
+	var terrain := state.get_terrain(cell)
+	return terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.SECRET or state.is_hidden(cell)
 
 
 func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
+	var above := cell + SimTypes.UP
+	if state.is_hidden(cell):
+		# an unfound secret room: plain rock
+		if _looks_like_wall(state, above):
+			var wall := ThemeArt.COL_WALL + ThemeArt.variant(cell.x, cell.y, ThemeArt.WALL_VARIANTS)
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(wall, 0))
+		else:
+			_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
+		return
 	match state.get_terrain(cell):
+		SimTypes.Terrain.SECRET:
+			if _looks_like_wall(state, above):
+				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_SECRET, 0))
+			else:
+				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.COL_SECRET_TOP, 0))
 		SimTypes.Terrain.WALL:
-			var above := cell + SimTypes.UP
 			if not state.messages[state.index(cell)].is_empty():
 				var note := ThemeArt.COL_NOTE + ThemeArt.variant(cell.x, cell.y, ThemeArt.NOTE_VARIANTS)
 				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(note, 0))
-			elif not state.in_bounds(above) or state.get_terrain(above) != SimTypes.Terrain.WALL:
+			elif not _looks_like_wall(state, above):
 				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
 			else:
 				var wall := ThemeArt.COL_WALL + ThemeArt.variant(cell.x, cell.y, ThemeArt.WALL_VARIANTS)
@@ -337,10 +408,13 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			SimTypes.Kind.BOULDER:
 				# Rolls with its sideways movement (pushed, or rolling off a round object).
 				sprite.rotation = top_left.x * ROLL_RADIANS_PER_PX
+			SimTypes.Kind.CHEST_GOLD, SimTypes.Kind.CHEST_BLUE:
+				sprite.texture = PlaceholderArt.chest_texture(obj.kind, HeroRules.is_chest_open(obj))
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
 			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
 		sprite.position = top_left + sprite_half_size(sprite)
+		sprite.visible = not state.is_hidden(obj.cell)
 
 
 ## Object sprites are centred (boulders roll around their middle): position = the top-left
@@ -364,6 +438,8 @@ func _make_object_sprite(obj: SimObject) -> Sprite2D:
 		SimTypes.Kind.SNAKE:
 			sprite.texture = _art.snake_frames[0]
 			scale = _art.snake_scale
+		SimTypes.Kind.CHEST_GOLD, SimTypes.Kind.CHEST_BLUE:
+			sprite.texture = PlaceholderArt.chest_texture(obj.kind, HeroRules.is_chest_open(obj))
 		_:
 			sprite.texture = PlaceholderArt.object_texture(obj.kind)
 	sprite.scale = Vector2.ONE * scale
