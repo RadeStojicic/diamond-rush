@@ -14,6 +14,8 @@ extends Node2D
 const FLY_SPEED := 900.0  # px/s
 ## After a long frame (loading, debugger break) at most this many ticks are caught up, the rest dropped.
 const MAX_TICKS_PER_FRAME := 5
+## Undo snapshots kept (Plan A section 7); the oldest is dropped beyond this.
+const MAX_UNDO := 300
 ## Camera shake when a boulder lands on screen.
 const LAND_SHAKE_PX := 3.0
 const LAND_SHAKE_TIME := 0.15
@@ -70,6 +72,15 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _input.handle_event(event):
 		return  # not marked handled: UI that listens for the same keys still gets them
+	if _input_enabled and not _fly_mode:
+		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
+			undo()
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed(&"restart_room"):
+			restart_room()
+			get_viewport().set_input_as_handled()
+			return
 	if not OS.is_debug_build():
 		return
 	if event.is_action_pressed(&"debug_overlay"):
@@ -177,7 +188,25 @@ func play_hero_animation(anim: String) -> void:
 ## Runs exactly one simulation tick with the given input and emits its events.
 ## Used by the frame loop; tests call it directly.
 func run_tick(input: SimInput) -> void:
-	_emit(Sim.tick(state, input))
+	# Snapshot only on ticks where the hero could start a step (copying every tick is wasteful).
+	var before: SimState = state.duplicate_deep() if _may_step(input) else null
+	var events := Sim.tick(state, input)
+	if before != null and events.any(_is_hero_step):
+		_push_undo(before)
+	_emit(events)
+
+
+## Z: back to the state before the last hero step (a turn in place is not a step).
+## Ignored while dead, after completion or when the stack is empty.
+func undo() -> void:
+	if state == null or _undo_stack.is_empty() or state.hero_dead or state.completed:
+		return
+	_restore(_undo_stack.pop_back())
+	EventBus.undo_performed.emit(state.hero.cell)
+
+
+func get_undo_depth() -> int:
+	return _undo_stack.size()
 
 
 # ---- internals ----
@@ -214,14 +243,44 @@ func _reset_timing() -> void:
 	_input.clear()
 
 
-## After a death. Until undo snapshots exist (M8) this goes back to the level start;
-## M8 replaces it with "rewind DEATH_REWIND_MOVES moves".
+## After a death: go back DEATH_REWIND_MOVES hero steps (or to the oldest snapshot / the level
+## start if there are fewer). No lives, no game over (Plan A section 7).
 func _rewind_after_death() -> void:
-	state = _initial.duplicate_deep()
+	var target: SimState = null
+	for i in Consts.DEATH_REWIND_MOVES:
+		if _undo_stack.is_empty():
+			break
+		target = _undo_stack.pop_back()
+	_restore(target if target != null else _initial.duplicate_deep())
+	EventBus.rewound.emit(state.hero.cell)
+
+
+## Makes `snapshot` the live state and redraws it. The hero is put at rest (no half-finished step
+## or turn), so a restored state never slides in from somewhere else.
+func _restore(snapshot: SimState) -> void:
+	state = snapshot
+	state.hero.progress = 0
+	state.hero.turn_ticks = 0
+	state.hero.buffered = Vector2i.ZERO
 	_reset_timing()
 	_world.draw(state, 0.0)
-	_snap_camera()
-	EventBus.rewound.emit(state.hero.cell)
+
+
+func _may_step(input: SimInput) -> bool:
+	var hero := state.hero
+	if state.hero_dead or state.completed or hero.progress > 1 or hero.turn_ticks > 1:
+		return false
+	return input.dir != Vector2i.ZERO or input.pressed != Vector2i.ZERO or hero.buffered != Vector2i.ZERO
+
+
+static func _is_hero_step(e: Dictionary) -> bool:
+	return e["type"] == "hero_moved"
+
+
+func _push_undo(snapshot: SimState) -> void:
+	_undo_stack.push_back(snapshot)
+	if _undo_stack.size() > MAX_UNDO:
+		_undo_stack.pop_front()
 
 
 ## Sim events -> EventBus signals (names and parameters exactly as contract 7.2).
