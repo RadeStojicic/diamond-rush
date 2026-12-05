@@ -134,6 +134,13 @@ func _process(delta: float) -> void:
 	_animate_fragments()
 
 
+## While the welcome / controls window is open (main_flow.gd): the restart and pause buttons and the
+## room name would sit on the window, so they wait hidden until it closes.
+func set_tutorial_open(open: bool) -> void:
+	_buttons.visible = not open
+	_room_banner.visible = not open
+
+
 ## Short centred message that fades out (exit open, missing level, ...).
 func show_notice(text: String, time: float = NOTICE_TIME) -> void:
 	_notice.text = text
