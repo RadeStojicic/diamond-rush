@@ -15,6 +15,8 @@ const WOBBLE_PX := 3.0
 const PUSH_LEAN_PX := 0.0  # B's push frames already lean into the boulder
 const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
+## The hero's shadow on the floor (tiles wide); see CompanionView.FIGURE_LIFT for the lift.
+const HERO_SHADOW_WIDTH := 0.6
 ## The big diamond is one cell in the sim but drawn 2x2 cells large, centred, resting on its cell.
 const BIG_DIAMOND_OFFSET := Vector2(-0.5, -1.0) * Consts.TILE
 ## A boulder of radius TILE/2 turns this many radians per level pixel it moves sideways.
@@ -92,6 +94,7 @@ var _gate_open_drawn := false
 var _top_margin := 0.0
 var _level_size := Vector2.ZERO
 var _hero_position := Vector2.ZERO
+var _hero_shadow: Sprite2D
 ## While a chamber turns: its tiles and object sprites are moved onto this pivot (chamber centre).
 var _rot_pivot: Node2D = null
 var _rot_ids: Dictionary[int, bool] = {}
@@ -171,6 +174,12 @@ func _ready() -> void:
 	_companions.name = "Companions"
 	add_child(_companions)
 	move_child(_companions, _hero.get_index())
+	# the hero stands inside his floor tile (not on its lower edge) with a soft shadow under his feet
+	_hero.offset = Vector2(0.0, -CompanionView.FIGURE_LIFT)
+	_hero_shadow = CompanionView.make_shadow(HERO_SHADOW_WIDTH)
+	_hero_shadow.name = "HeroShadow"
+	add_child(_hero_shadow)
+	move_child(_hero_shadow, _companions.get_index())
 	_overlay = Node2D.new()
 	_overlay.name = "Overlay"
 	add_child(_overlay)
@@ -1221,6 +1230,8 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	if danger > 0.0 and not state.hero_dead:
 		offset.x += sin(t * HOLD_SHAKE_HZ * TAU) * HOLD_SHAKE_PX * danger * danger
 	_hero.position = _hero_position + offset
+	_hero_shadow.position = _hero.position + Vector2(0.0, CompanionView.FEET_Y)
+	_hero_shadow.visible = _hero.visible and not state.hero_dead
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
 	var crushed := state.hero_dead and state.death_cause == "crushed"
