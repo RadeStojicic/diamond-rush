@@ -3,5 +3,24 @@
   "fragments_needed": 15,
   "messages": [
     { "x": 15, "y": 1, "id": "r2_msg_saved", "style": "paper" }
-  ]
+  ],
+  "escape": {
+    "start": { "x": 33, "y": 10 },
+    "ticks": 8,
+    "chamber": { "x": 13, "y": 1, "w": 7, "h": 4 }
+  },
+  "texts": {
+    "en": {
+      "r2_msg_saved": "Saved: 14.03.2006. Do not delete.",
+      "r2_escape": "The ice is breaking! Run!",
+      "r2_old_hero_1": "It's so cold here. I'll just rest for a moment...",
+      "r2_old_hero_2": "He is still here. Frozen in time."
+    },
+    "sr": {
+      "r2_msg_saved": "Sačuvano: 14.03.2006. Ne brisati.",
+      "r2_escape": "Led puca! Beži!",
+      "r2_old_hero_1": "Ovde je tako hladno. Samo ću se malo odmoriti...",
+      "r2_old_hero_2": "On je još uvek ovde. Zaleđen u vremenu."
+    }
+  }
 }

@@ -31,6 +31,13 @@ signal icicle_shaking(cell: Vector2i)
 signal icicle_shattered(cell: Vector2i)
 signal hole_filled(cell: Vector2i)
 signal bat_killed(cell: Vector2i)
+## The ice cracks behind the hero (room 2 escape) / he reached the last chamber.
+signal ice_escape_started()
+signal ice_escape_finished()
+## A cell of the escape path breaks into a hole (crack sound + splash).
+signal ice_hole_opened(cell: Vector2i)
+## The hero first stands next to the frozen old hero (B: short glitch).
+signal frozen_hero_found(cell: Vector2i)
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
@@ -68,6 +75,15 @@ const GATE_HINT_TIME := 2.0
 const RUMBLE_PX: Array[float] = [3.0, 6.0, 9.0]
 ## Story lines when the door slams shut: text ids (data/texts.json, Developer B).
 const ESCAPE_LINES: PackedStringArray = ["r1_escape_1", "r1_escape_2", "r1_escape_3"]
+## Room 2 tablet messages (text ids, Developer B): the ice escape, the frozen old hero.
+const ICE_ESCAPE_MESSAGE := "r2_escape"
+## A small jolt when thin ice gives way.
+const ICE_BREAK_SHAKE_PX := 3.0
+const ICE_BREAK_SHAKE_TIME := 0.12
+const FROZEN_HERO_MESSAGES: PackedStringArray = ["r2_old_hero_1", "r2_old_hero_2"]
+
+## The room's own fallback texts (levels/<room>.json "texts"), see _show_message.
+var _room_texts: Dictionary = {}
 
 enum RotPhase { NONE, WARNING, TURNING }
 
@@ -205,6 +221,7 @@ func load_room(p_room_id: String) -> void:
 		return
 	last_error = ""
 	room_id = p_room_id
+	_room_texts = _read_room_texts(p_room_id)
 	_bubble_cell = MessageRules.NONE
 	lives = SimTypes.LIVES
 	lives_changed.emit(lives)
@@ -546,7 +563,30 @@ func _update_message_bubble() -> void:
 	if not _input_enabled or is_intro_playing() or is_dialog_open() or is_rotating() or state.hero_dead:
 		return
 	_bubble_cell = cell
-	EventBus.message_shown.emit(state.messages[state.index(cell)])
+	_show_message(state.messages[state.index(cell)])
+
+
+## Shows a text on Developer B's tablet (EventBus.message_shown). Ids that data/texts.json does not
+## know yet fall back to the room's own "texts" in levels/<room>.json, so the player never sees a
+## bare id; once B adds the id, texts.json wins.
+func _show_message(id: String) -> void:
+	if Texts.t(id) == id:
+		var lang: String = SaveData.language if is_instance_valid(SaveData) else "en"
+		var own: Dictionary = _room_texts.get(lang, {})
+		var english: Dictionary = _room_texts.get("en", {})
+		id = str(own.get(id, english.get(id, id)))
+	EventBus.message_shown.emit(id)
+
+
+## The "texts" block of levels/<room>.json ({ lang: { id: text } }), or {}.
+static func _read_room_texts(p_room_id: String) -> Dictionary:
+	var path := LevelLoader.LEVELS_DIR.path_join(p_room_id + ".json")
+	if not FileAccess.file_exists(path):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if data is Dictionary and data.get("texts") is Dictionary:
+		return data["texts"]
+	return {}
 
 
 # ---- room 1 guide: dialog, rumble, hints ----
@@ -621,6 +661,11 @@ func _show_dialog_line() -> void:
 ## Camera rumble during the water escape: stronger as the water gets closer; stops once the hero
 ## has climbed out of the zone.
 func _update_escape_rumble() -> void:
+	if state != null and state.ice_escape == IceEscapeRules.RUNNING and not state.hero_dead:
+		# room 2: stronger as the crack front gets closer behind the hero
+		var gap := IceEscapeRules.front_gap(state)
+		_camera.rumble = RUMBLE_PX[2 if gap >= 0 and gap <= 1 else (1 if gap == 2 else 0)]
+		return
 	if state == null or not _escape_shaking:
 		_camera.rumble = 0.0
 		return
@@ -779,7 +824,8 @@ func _emit(events: Array[Dictionary]) -> void:
 			"thin_ice_cracked":
 				thin_ice_cracked.emit(e["cell"])
 			"thin_ice_broken":
-				_world.show_ice_shards(e["cell"])
+				_world.show_ice_shards(e["cell"], LevelRenderer.ICE_BREAK_SHARDS, LevelRenderer.ICE_BREAK_SHARD_SIZE)
+				_camera.shake(ICE_BREAK_SHAKE_PX, ICE_BREAK_SHAKE_TIME)
 				thin_ice_broken.emit(e["cell"])
 			"icicle_shaking":
 				icicle_shaking.emit(e["cell"])
@@ -789,6 +835,23 @@ func _emit(events: Array[Dictionary]) -> void:
 			"hole_filled":
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				hole_filled.emit(e["cell"])
+			"ice_escape_started":
+				_camera.shake(9.0, 0.6)
+				_show_message(ICE_ESCAPE_MESSAGE)
+				ice_escape_started.emit()
+			"ice_escape_cracked":
+				pass  # drawn from the state
+			"ice_hole_opened":
+				_world.show_ice_shards(e["cell"])
+				ice_hole_opened.emit(e["cell"])
+			"ice_escape_finished":
+				_camera.rumble = 0.0
+				ice_escape_finished.emit()
+			"frozen_hero_found":
+				_camera.shake(3.0, 0.15)
+				for id in FROZEN_HERO_MESSAGES:
+					_show_message(id)
+				frozen_hero_found.emit(e["cell"])
 			"bat_killed":
 				_world.show_ice_shards(e["cell"])
 				bat_killed.emit(e["cell"])

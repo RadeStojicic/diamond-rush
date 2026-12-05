@@ -53,6 +53,21 @@ var friend_inside: Vector2i = Vector2i(-1, -1)
 var friend_trigger: Vector2i = Vector2i(-1, -1)
 var friend_path: Array[Vector2i] = []
 var friend_reveal: Vector2i = Vector2i(-1, -1)
+## Ice escape (room2.json "escape", IceEscapeRules): the escape-path cells in the order the crack
+## front breaks them, the chamber that ends it, ticks per cell, and progress.
+var ice_path: Array[Vector2i] = []
+var ice_chamber: Rect2i = Rect2i()
+var ice_ticks: int = 8
+## IceEscapeRules.IDLE / ARMED (red diamond taken) / RUNNING / DONE.
+var ice_escape: int = 0
+## Index of the next path cell to crack; the one before it breaks into a hole on the next beat.
+var ice_front: int = 0
+var ice_timer: int = 0
+## The hero has stood next to the frozen old hero (his messages were shown).
+var frozen_found: bool = false
+## Thin ice the hero has pushed into: cell -> ticks of breaking done (HeroRules.ICE_BREAK_TICKS breaks it).
+## Kept when he lets go, so the crack stays and he can finish it later.
+var ice_damage: Dictionary = {}
 ## Rotation plates outside their chamber: plate cell -> chamber index.
 var plates: Dictionary[Vector2i, int] = {}
 ## The hero finished a step on the open exit (room_completed was emitted).
@@ -229,6 +244,14 @@ func duplicate_deep() -> SimState:
 	copy.friend_path = friend_path  # never changes after loading: shared
 	copy.friend_reveal = friend_reveal
 	copy.plates = plates  # never changes after loading: shared
+	copy.ice_path = ice_path  # never changes after loading: shared
+	copy.ice_chamber = ice_chamber
+	copy.ice_ticks = ice_ticks
+	copy.ice_escape = ice_escape
+	copy.ice_front = ice_front
+	copy.ice_timer = ice_timer
+	copy.frozen_found = frozen_found
+	copy.ice_damage = ice_damage.duplicate()
 	copy.exit_open = exit_open
 	copy.completed = completed
 	copy.hero_dead = hero_dead

@@ -70,6 +70,39 @@ func test_load_room_three_times_leaves_no_stale_sprites() -> void:
 	_free_level(level)
 
 
+func test_room2_escape_path_looks_like_clear_ice_not_cracked() -> void:
+	var level := _make_level()
+	level.load_room("room2")
+	var renderer: LevelRenderer = level.get_node("World")
+	assert_eq(renderer.terrain_tile_name(Vector2i(33, 10)), "escape_ice", "the escape path: clear ice, walkable")
+	assert_eq(renderer.terrain_tile_name(Vector2i(13, 23)), "thin_ice", "thin ice: a block to break")
+	level.state.set_terrain(Vector2i(33, 10), SimTypes.Terrain.THIN_ICE_CRACKED)
+	renderer.rebuild(level.state)
+	assert_eq(renderer.terrain_tile_name(Vector2i(33, 10)), "thin_ice_cracked", "cracks only once the escape runs")
+	_free_level(level)
+
+
+func test_thin_ice_shows_the_crack_growing_while_the_hero_pushes() -> void:
+	var level := _make_level()
+	level.load_room("room2")
+	var renderer: LevelRenderer = level.get_node("World")
+	var ice := Vector2i(13, 23)
+	level.state.hero.cell = ice + SimTypes.UP  # standing on (13,22), pressing down into the thin ice
+	level.state.hero.progress = 0
+	var names: Array[String] = []
+	for i in HeroRules.ICE_BREAK_TICKS - 1:
+		level.run_tick(SimInput.new(SimTypes.DOWN))
+		renderer.draw(level.state, 0.0)
+		names.append(renderer.terrain_tile_name(ice))
+	assert_eq(names[0], "thin_ice_cracked", "first touch")
+	assert_true(names.has("thin_ice_crack_2"), "middle stage: %s" % [names])
+	assert_eq(names[-1], "thin_ice_crack_3", "last stage")
+	level.run_tick(SimInput.new())
+	renderer.draw(level.state, 0.0)
+	assert_eq(renderer.terrain_tile_name(ice), "thin_ice_crack_3", "let go: the crack stays")
+	_free_level(level)
+
+
 func test_renderer_draws_terrain_floors_and_objects() -> void:
 	var level := _make_level()
 	level.load_room("room1")

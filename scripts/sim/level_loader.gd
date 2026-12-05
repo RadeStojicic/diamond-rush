@@ -336,10 +336,60 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 		state.water_row = state.water_zone.end.y
 		state.water_ticks = int((water as Dictionary).get("ticks", state.water_ticks))
 
+	if data.has("escape"):
+		var escape_error := _read_ice_escape(state, data["escape"], source + ": escape")
+		if not escape_error.is_empty():
+			return escape_error
+
 	if data.has("friend"):
 		var error := _read_friend(state, data["friend"], source + ": friend")
 		if not error.is_empty():
 			return error
+	return ""
+
+
+## Room 2: { "start": {x, y}, "ticks": 8, "chamber": {x, y, w, h} }. The path is every escape-ice
+## cell 'Z', followed cell by cell from "start"; it must be one line without branches.
+static func _read_ice_escape(state: SimState, escape: Variant, where: String) -> String:
+	if not (escape is Dictionary):
+		return "%s: must be an object" % where
+	var start_or_error: Variant = _read_cell((escape as Dictionary).get("start", {}), where + ".start")
+	if start_or_error is String:
+		return start_or_error
+	var start: Vector2i = start_or_error
+	if not state.in_bounds(start) or state.get_terrain(start) != SimTypes.Terrain.ESCAPE_ICE:
+		return "%s.start: %s is not an escape-ice cell 'Z'" % [where, start]
+	var room: Variant = (escape as Dictionary).get("chamber")
+	if not (room is Dictionary):
+		return "%s.chamber: must be {x, y, w, h}" % where
+	var origin_or_error: Variant = _read_cell(room, where + ".chamber")
+	if origin_or_error is String:
+		return origin_or_error
+	var w: Variant = (room as Dictionary).get("w")
+	var h: Variant = (room as Dictionary).get("h")
+	if not _is_whole_number(w) or not _is_whole_number(h) or int(w) < 1 or int(h) < 1:
+		return "%s.chamber: w and h must be whole numbers >= 1" % where
+	state.ice_chamber = Rect2i(origin_or_error, Vector2i(int(w), int(h)))
+	state.ice_ticks = int((escape as Dictionary).get("ticks", state.ice_ticks))
+	var path: Array[Vector2i] = [start]
+	while true:
+		var next: Array[Vector2i] = []
+		for d in SimTypes.DIRS:
+			var n := path[-1] + d
+			if state.in_bounds(n) and state.get_terrain(n) == SimTypes.Terrain.ESCAPE_ICE and not path.has(n):
+				next.append(n)
+		if next.is_empty():
+			break
+		if next.size() > 1:
+			return "%s: the escape path branches at %s" % [where, path[-1]]
+		path.append(next[0])
+	var total := 0
+	for t in state.terrain:
+		if t == SimTypes.Terrain.ESCAPE_ICE:
+			total += 1
+	if total != path.size():
+		return "%s: %d escape-ice cells, but only %d are on one path from the start" % [where, total, path.size()]
+	state.ice_path = path
 	return ""
 
 

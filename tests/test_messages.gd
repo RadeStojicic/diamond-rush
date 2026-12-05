@@ -102,6 +102,29 @@ func test_controller_signals_on_walk_undo_and_restart() -> void:
 	level.free()
 
 
+## Ids missing from data/texts.json show the room's own text (levels/room2.json "texts"), never the bare id.
+func test_room_texts_fill_in_for_missing_ids() -> void:
+	var level: LevelController = LEVEL_SCENE.instantiate()
+	Engine.get_main_loop().root.add_child(level)
+	var shown: Array[String] = []
+	var on_shown := func(id: String) -> void: shown.append(id)
+	EventBus.message_shown.connect(on_shown)
+	level.load_room("room2")
+	for id in ["r2_msg_saved", "r2_escape", "r2_old_hero_1", "r2_old_hero_2"]:
+		level._show_message(id)
+	assert_eq(shown.size(), 4, "all four shown")
+	for i in shown.size():
+		var text := Texts.t(shown[i])
+		assert_true(not text.begins_with("r2_") and text.length() > 10, "a real sentence, got '%s'" % text)
+	level._room_texts = {}
+	shown.clear()
+	level._show_message("m")
+	assert_eq(shown, ["m"] as Array[String], "no room text: the id as before")
+	EventBus.message_shown.disconnect(on_shown)
+	level.get_parent().remove_child(level)
+	level.free()
+
+
 ## message_shown (the HUD tablet shows the text) every time the hero arrives on a block, once per visit; not during the
 ## intro or without input (the title menu runs the room behind it).
 func test_message_shown_every_time_the_hero_steps_on_it() -> void:
