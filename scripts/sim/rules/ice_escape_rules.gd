@@ -12,6 +12,9 @@ extends RefCounted
 ##   rewinds the front too (it lives in SimState).
 ## - Reaching the last chamber (ice_chamber) ends it (ice_escape_finished); the front stops.
 ## Frozen old hero: the first time the hero stands next to the FROZEN block: frozen_hero_found.
+## Standing next to it with the red diamond starts the thaw once (old_hero_thaw, thaw_state 1);
+## the controller plays it and calls finish_thaw(): the block is gone (he follows the hero from
+## then on, drawing only) and the exit, which waits for the thaw, opens if the rest is done.
 
 enum { IDLE, ARMED, RUNNING, DONE }
 
@@ -73,11 +76,28 @@ static func _run(state: SimState, events: Array[Dictionary]) -> void:
 
 
 static func _check_frozen_hero(state: SimState, events: Array[Dictionary]) -> void:
-	if state.frozen_found or state.hero.progress > 0:
+	if state.hero.progress > 0 or state.thaw_state != 0:
 		return
 	for d in SimTypes.DIRS:
 		var c := state.hero.cell + d
-		if state.in_bounds(c) and state.get_terrain(c) == SimTypes.Terrain.FROZEN:
+		if not state.in_bounds(c) or state.get_terrain(c) != SimTypes.Terrain.FROZEN:
+			continue
+		if not state.frozen_found:
 			state.frozen_found = true
 			events.append({ "type": "frozen_hero_found", "cell": c })
-			return
+		if state.has_key:
+			# the red diamond's warmth melts the ice
+			state.thaw_state = 1
+			events.append({ "type": "old_hero_thaw", "cell": c })
+		return
+
+
+## The thaw is over (the controller calls it at the end of the melting): the ice block is gone
+## and the exit opens if the fragments are there too.
+static func finish_thaw(state: SimState, events: Array[Dictionary]) -> void:
+	if state.thaw_state == 2:
+		return
+	state.thaw_state = 2
+	if state.frozen_cell.x >= 0 and state.get_terrain(state.frozen_cell) == SimTypes.Terrain.FROZEN:
+		state.set_terrain(state.frozen_cell, SimTypes.Terrain.NONE)
+	HeroRules.update_exit(state, events)

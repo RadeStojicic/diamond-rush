@@ -122,6 +122,7 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.set_terrain(cell, SimTypes.Terrain.ESCAPE_ICE)
 				SimTypes.CHAR_FROZEN:
 					state.set_terrain(cell, SimTypes.Terrain.FROZEN)
+					state.frozen_cell = cell
 				SimTypes.CHAR_ICICLE:
 					state.add_object(SimTypes.Kind.ICICLE, cell, 0)  # hangs: not in the grid
 				SimTypes.CHAR_BAT:

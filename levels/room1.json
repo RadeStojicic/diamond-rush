@@ -1,6 +1,6 @@
 {
   "theme": "jungle",
-  "fragments_needed": 15,
+  "fragments_needed": 18,
   "snake_dir": "right",
   "messages": [
     { "x": 1, "y": 23, "id": "r1_msg_welcome", "style": "paper" },

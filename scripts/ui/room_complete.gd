@@ -11,13 +11,20 @@ const FRAGMENT_ICON := "res://assets/ui/message_tablet/msg_icon_fragment.png"
 var fragments := 0
 var needed := 0
 var has_key := false
+## The room's key diamond picture (red in the Ice Hall) and a fragment picture whose colour the
+## fragment icon takes; null = the blue / purple files.
+var key_texture: Texture2D = null
+var fragment_reference: Texture2D = null
 ## Last room: the button says CONTINUE (the ending comes next) instead of NEXT ROOM.
 var last_room := false
 var _done := false
 
 
-static func create(collected: int, total: int, key: bool, last: bool = false) -> RoomCompletePanel:
+static func create(collected: int, total: int, key: bool, last: bool = false,
+		key_tex: Texture2D = null, fragment_ref: Texture2D = null) -> RoomCompletePanel:
 	var p := RoomCompletePanel.new()
+	p.key_texture = key_tex
+	p.fragment_reference = fragment_ref
 	p.fragments = collected
 	p.needed = total
 	p.has_key = key
@@ -46,13 +53,20 @@ func _ready() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override(&"separation", 14)
 	box.add_child(row)
-	row.add_child(_icon(FRAGMENT_ICON, Vector2(32, 32), Color.WHITE))
-	row.add_child(UiKit.menu_label(Texts.t("room_complete_fragments", { "n": fragments, "total": needed }), 22))
+	var frag_icon := _icon(FRAGMENT_ICON, Vector2(32, 32), Color.WHITE)
+	frag_icon.texture = UiKit.tinted_like(frag_icon.texture, fragment_reference)
+	row.add_child(frag_icon)
+	# spare fragments do not count past the number the gate needed
+	var shown := mini(fragments, needed) if needed > 0 else fragments
+	row.add_child(UiKit.menu_label(Texts.t("room_complete_fragments", { "n": shown, "total": needed }), 22))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(24, 0)
 	row.add_child(gap)
 	# key diamond: full colour when found, dark when not
-	row.add_child(_icon(KEY_ICON, Vector2(40, 40), Color.WHITE if has_key else Color(0.25, 0.25, 0.3, 0.8)))
+	var key_icon := _icon(KEY_ICON, Vector2(40, 40), Color.WHITE if has_key else Color(0.25, 0.25, 0.3, 0.8))
+	if key_texture != null:
+		key_icon.texture = key_texture
+	row.add_child(key_icon)
 
 	var next := UiKit.menu_button(Texts.t("menu_continue" if last_room else "room_complete_next"), _next)
 	box.add_child(next)

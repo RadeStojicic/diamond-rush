@@ -107,6 +107,9 @@ var _scene_background := Color.TRANSPARENT
 var _lift: Dictionary = {}
 ## Hero blinks red until this time (s, Time.get_ticks_msec) after a snake bite.
 var _hurt_until := 0.0
+## Standard death (every cause but a boulder): start time (s) and the ghost floating up.
+var _death_start := -1.0
+var _ghost: Sprite2D = null
 ## Plates outside their chamber (SimState.plates) drawn with the plate art: cell -> sprite.
 var _plate_frames: Array[Texture2D] = []
 var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
@@ -137,6 +140,7 @@ func _ready() -> void:
 func rebuild(state: SimState) -> void:
 	end_rotation()
 	_hurt_until = 0.0
+	_end_death()
 	_end_lift(false)
 	for sprite: Sprite2D in _sprites.values():
 		_objects.remove_child(sprite)
@@ -1040,13 +1044,19 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	if hero.facing.x != 0:
 		_hero.flip_h = hero.facing.x < 0
 	var crushed := state.hero_dead and state.death_cause == "crushed"
+	var dying := state.hero_dead and not crushed
+	if dying and _death_start < 0.0:
+		_start_death(t)
+	elif not dying and _death_start >= 0.0:
+		_end_death()
+	if dying:
+		_update_death(t)
+		return
 	if not animation_locked:
 		_play_hero(&"die" if crushed else (&"lift" if _lifting() and not state.hero_dead else hero_animation(hero)))
-	# Crushed: B's die animation, untinted. Other deaths: placeholder red until B's glitch effect.
+	# Crushed: B's die animation, untinted. Other deaths: _update_death.
 	if crushed:
 		_hero.modulate = Color.WHITE
-	elif state.hero_dead:
-		_hero.modulate = DEAD_TINT
 	elif t < _hurt_until:
 		# Bitten: blinks red and see-through while the snake rests.
 		var on := fposmod(t * 10.0, 1.0) < 0.5
@@ -1057,6 +1067,75 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.modulate = Color.WHITE.lerp(DEAD_TINT, danger * pulse)
 	else:
 		_hero.modulate = Color.WHITE
+
+
+## Standard death, timed to fit Consts.DEATH_FX_TIME: a white hit flash and a small hop, then he
+## topples over backwards, goes dark and fades while his ghost floats up out of him.
+const DEATH_HOP_PX := 10.0
+const DEATH_HOP_TIME := 0.18
+const DEATH_FALL_TIME := 0.32
+const DEATH_FADE_FROM := 0.65
+const DEATH_GHOST_FROM := 0.45
+const DEATH_GHOST_RISE := 1.1   # tiles
+const DEATH_GHOST_COLOR := Color(0.55, 0.8, 1.0)   # added on top (glowing pale blue)
+
+func _start_death(t: float) -> void:
+	_death_start = t
+	_hero.pause()   # the pose he had when he was hit
+	_ghost = Sprite2D.new()
+	_ghost.texture = _hero.sprite_frames.get_frame_texture(_hero.animation, _hero.frame) if _hero.sprite_frames != null else null
+	_ghost.flip_h = _hero.flip_h
+	_ghost.scale = _hero.scale
+	_ghost.offset = _hero.offset
+	var glow := CanvasItemMaterial.new()
+	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD   # a glowing spirit, not a second hero
+	_ghost.material = glow
+	_ghost.modulate = Color(DEATH_GHOST_COLOR, 0.0)
+	_ghost.position = _hero_position
+	_effects.add_child(_ghost)
+
+
+func _end_death() -> void:
+	_death_start = -1.0
+	if _hero != null:
+		_hero.rotation = 0.0
+		_hero.modulate = Color.WHITE
+		if not _hero.is_playing():
+			_hero.play()
+	if _ghost != null and is_instance_valid(_ghost):
+		_ghost.queue_free()
+	_ghost = null
+
+
+func _update_death(t: float) -> void:
+	var e := t - _death_start
+	var total := Consts.DEATH_FX_TIME
+	# hop up, then fall back to the floor while tipping over (away from where he faces)
+	var hop := sin(clampf(e / DEATH_HOP_TIME, 0.0, 1.0) * PI) * DEATH_HOP_PX if e < DEATH_HOP_TIME else 0.0
+	var fall := clampf((e - DEATH_HOP_TIME * 0.5) / DEATH_FALL_TIME, 0.0, 1.0)
+	fall = 1.0 - pow(1.0 - fall, 3.0)   # fast at first, settles softly
+	var away := 1.0 if _hero.flip_h else -1.0
+	_hero.rotation = away * fall * PI * 0.5
+	# lying down his picture is centred lower: keep him on the floor of his cell
+	_hero.position = _hero_position + Vector2(away * fall * Consts.TILE * 0.12, fall * Consts.TILE * 0.22 - hop)
+	# white flash, then red, then dark and fading out
+	var col: Color
+	if e < 0.08:
+		col = Color(3, 3, 3)
+	elif e < DEATH_FADE_FROM * total:
+		col = Color.WHITE.lerp(DEAD_TINT, clampf((e - 0.08) / 0.2, 0.0, 1.0))
+	else:
+		var k := clampf((e - DEATH_FADE_FROM * total) / ((1.0 - DEATH_FADE_FROM) * total), 0.0, 1.0)
+		col = DEAD_TINT.lerp(Color(0.25, 0.1, 0.1), k)
+		col.a = 1.0 - k
+	_hero.modulate = col
+	if _ghost == null or not is_instance_valid(_ghost):
+		return
+	var g := clampf((e - DEATH_GHOST_FROM * total) / ((1.0 - DEATH_GHOST_FROM) * total), 0.0, 1.0)
+	_ghost.visible = g > 0.0
+	_ghost.position = _hero_position + Vector2(sin(g * TAU * 1.5) * Consts.TILE * 0.1, -g * DEATH_GHOST_RISE * Consts.TILE)
+	_ghost.modulate = Color(DEATH_GHOST_COLOR, 0.8 * sin(g * PI))
+	_ghost.scale = _hero.scale * (1.0 + g * 0.15)
 
 
 ## The boulder over a hero who holds it up (or is being crushed by it) rests on his picture: its

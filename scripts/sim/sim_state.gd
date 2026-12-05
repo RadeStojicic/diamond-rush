@@ -65,6 +65,11 @@ var ice_front: int = 0
 var ice_timer: int = 0
 ## The hero has stood next to the frozen old hero (his messages were shown).
 var frozen_found: bool = false
+## The frozen old hero's cell (-1, -1 = none in this room). While he is there the exit also
+## waits for the thaw (IceEscapeRules): thaw_state 0 = frozen, 1 = thawing (the controller plays
+## it), 2 = thawed.
+var frozen_cell := Vector2i(-1, -1)
+var thaw_state: int = 0
 ## Thin ice the hero has pushed into: cell -> ticks of breaking done (HeroRules.ICE_BREAK_TICKS breaks it).
 ## Kept when he lets go, so the crack stays and he can finish it later.
 var ice_damage: Dictionary = {}
@@ -193,7 +198,7 @@ func needed() -> int:
 
 ## The exit rule: enough fragments, and the key diamond if the room has a main chest.
 func exit_ready() -> bool:
-	return diamonds_collected >= needed() and (has_key or not key_required)
+	return diamonds_collected >= needed() and (has_key or not key_required) 		and (frozen_cell.x < 0 or thaw_state == 2)
 
 
 ## The hero is under water.
@@ -251,6 +256,8 @@ func duplicate_deep() -> SimState:
 	copy.ice_front = ice_front
 	copy.ice_timer = ice_timer
 	copy.frozen_found = frozen_found
+	copy.frozen_cell = frozen_cell
+	copy.thaw_state = thaw_state
 	copy.ice_damage = ice_damage.duplicate()
 	copy.exit_open = exit_open
 	copy.completed = completed
