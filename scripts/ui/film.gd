@@ -1,6 +1,6 @@
 class_name Film
 extends Control
-## One full-screen video, then `finished` (the intro after NEW GAME). Owner: Developer B.
+## One full-screen video, then `finished` (the intro when the game starts). Owner: Developer B.
 ## The 1280 x 720 film sits in the middle (black bars on wider screens). Esc, Enter or a click
 ## skips it. Godot plays Ogg Theora only: a missing .ogv finishes at once, so the game still
 ## starts before the video is converted.
@@ -9,15 +9,20 @@ signal finished
 
 const STAGE := Vector2(1280, 720)
 const INTRO := "res://assets/story/videos/start/lost_fragment_intro.ogv"
+## The intro's last seconds are not shown: it ends this much before the video does.
+const INTRO_CUT_END := 5.0
 
 var path := ""
+## Seconds cut off the end of the video (0 = play it to the end).
+var cut_end := 0.0
 var _player: VideoStreamPlayer = null
 var _done := false
 
 
-static func create(video_path: String) -> Film:
+static func create(video_path: String, cut_seconds := 0.0) -> Film:
 	var f := Film.new()
 	f.path = video_path
+	f.cut_end = cut_seconds
 	return f
 
 
@@ -48,7 +53,15 @@ func _ready() -> void:
 
 
 func is_playing() -> bool:
-	return _player != null and _player.is_playing()
+	return _player != null and _player.is_playing() and not _done
+
+
+func _process(_delta: float) -> void:
+	if _done or _player == null or cut_end <= 0.0:
+		return
+	var length := _player.get_stream_length()
+	if length > cut_end and _player.stream_position >= length - cut_end:
+		_finish()
 
 
 func _finish() -> void:
@@ -56,7 +69,7 @@ func _finish() -> void:
 		return
 	_done = true
 	if _player != null:
-		_player.stop()
+		_player.paused = true   # hold the last frame while the screen fades out
 	finished.emit()
 
 

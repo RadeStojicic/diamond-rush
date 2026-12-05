@@ -33,6 +33,10 @@ var _complete: Control = null # "room complete" panel
 var _busy := false            # a transition is running: ignore input and signals that start another
 
 
+## The intro film plays when the game starts (scripts that test the menu turn it off first).
+var play_intro := true
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # Esc must work while paused; Level stays PAUSABLE
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -40,7 +44,10 @@ func _ready() -> void:
 	GameSettings.load_and_apply()
 	EventBus.room_completed.connect(_on_room_completed)
 	EventBus.final_diamond_touched.connect(_on_final_diamond_touched)
-	_show_title()
+	if play_intro:
+		_show_intro()   # the intro film when the game starts, then the title
+	else:
+		_show_title()
 
 
 func has_level() -> bool:
@@ -65,17 +72,19 @@ func _show_title() -> void:
 
 
 ## NEW GAME: forget the saved run and start room1.
-## NEW GAME: the intro film (assets/story/videos/start), then room 1.
 func _on_new_game() -> void:
 	SaveData.clear_progress()
-	await _with_fade(_show_intro)
+	await _with_fade(func() -> void:
+		_set_screen(null)
+		_enter_room(Consts.ROOMS[0]))
 
 
+## The intro film (assets/story/videos/start) when the game starts; then the title screen.
 func _show_intro() -> void:
 	state = State.INTRO
 	_hud.hide()
 	Audio.stop_music(0.5)
-	var film := Film.create(Film.INTRO)
+	var film := Film.create(Film.INTRO, Film.INTRO_CUT_END)   # without its last 5 seconds
 	film.finished.connect(_on_intro_finished)
 	_set_screen(film)
 
@@ -85,9 +94,7 @@ func _on_intro_finished() -> void:
 		await get_tree().process_frame
 	if state != State.INTRO:
 		return
-	await _with_fade(func() -> void:
-		_set_screen(null)
-		_enter_room(Consts.ROOMS[0]))
+	await _with_fade(_show_title)
 
 
 ## Old name, kept for scripts that start a game directly.
