@@ -32,6 +32,7 @@ blocked account), so they come first, exactly as Plan B says.
 | B5 | Story: intro, wall-message panel, follower original, ending choice, credits | Full flow title → credits | Signals from A's M4–M9 | |
 | B6 | FX: glitch, particles, diamond fly-to-HUD, block glow; payment error cases | Payment checklist (Plan B §2 Block 6) passes | Signals from A | |
 | B7 | Polish, demo script, backup video | Demo rehearsed 3× | — | |
+| B8 | Login (username + email, no password; skins per username account, guests cannot buy) | A new username buys a skin through Payten's page | — | **done** 2026-12-05 |
 
 ### B1 findings (first real test payment, 2026-12-04)
 

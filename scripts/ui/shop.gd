@@ -1,7 +1,9 @@
 extends Control
 ## Skin shop screen. Owner: Developer B.
 ## Same look as the main menu: title picture under a dark overlay, stone panel, stone cards and
-## buttons (assets/ui/main_menu/ui). Arrows move between the cards, the fields and BACK.
+## buttons (assets/ui/main_menu/ui). Arrows move between the cards, LOG IN and BACK.
+## Buying needs an account (SaveData.login): a guest sees "LOG IN TO BUY" on the cards, which opens
+## the login panel. The receipt goes to the account's email, so the shop asks for nothing else.
 ## Emits `closed` when the player presses Back (the caller decides where to go).
 
 signal closed
@@ -9,19 +11,18 @@ signal closed
 const PANEL_SIZE := Vector2(940, 640)
 const CARD_SIZE := Vector2(236, 270)
 const PREVIEW_SIZE := Vector2(112, 112)
-const EMAIL_RE := "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
 
 var _status: Label
 var _cards_box: HBoxContainer
 var _retry_btn: Button
-var _email_edit: LineEdit
-var _name_edit: LineEdit
+var _account: Label
+var _login_btn: Button
+var _login_panel: LoginPanel = null
 var _back: Button
 var _waiting: Control
 var _waiting_label: Label
 var _reopen: Button
 var _cancel: Button
-var _email_re := RegEx.create_from_string(EMAIL_RE)
 
 
 func _ready() -> void:
@@ -30,6 +31,7 @@ func _ready() -> void:
 	_build_ui()
 	EventBus.purchase_state_changed.connect(_on_purchase_state_changed)
 	EventBus.skin_changed.connect(func(_id: String) -> void: _rebuild_cards())
+	SaveData.account_changed.connect(_update_account)
 	refresh()
 
 
@@ -86,14 +88,14 @@ func _build_ui() -> void:
 	_retry_btn = UiKit.menu_button(Texts.t("shop_retry").to_upper(), refresh, Vector2(220, 46))
 	root.add_child(_retry_btn)
 
-	var form := GridContainer.new()
-	form.columns = 2
-	form.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	form.add_theme_constant_override("h_separation", 16)
-	form.add_theme_constant_override("v_separation", 10)
-	root.add_child(form)
-	_email_edit = _add_field(form, Texts.t("shop_email"), SaveData.email, "player@example.com")
-	_name_edit = _add_field(form, Texts.t("shop_name"), SaveData.player_name, "Player")
+	_account = UiKit.menu_label("", 15)
+	_account.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_account.custom_minimum_size = Vector2(760, 0)
+	_account.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	root.add_child(_account)
+	_login_btn = UiKit.menu_button(Texts.t("menu_login"), open_login, Vector2(220, 46))
+	root.add_child(_login_btn)
+	_update_account()
 
 	_back = UiKit.menu_button(Texts.t("shop_back").to_upper(), func() -> void: closed.emit(), Vector2(220, 50))
 	root.add_child(_back)
@@ -102,13 +104,34 @@ func _build_ui() -> void:
 	_link_focus()
 
 
-func _add_field(parent: Control, label_text: String, value: String, placeholder: String) -> LineEdit:
-	var label := UiKit.menu_label(label_text, 16)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	parent.add_child(label)
-	var edit := UiKit.menu_line_edit(value, placeholder)
-	parent.add_child(edit)
-	return edit
+## Who is buying: the account and its email, or a guest with a LOG IN button.
+func _update_account() -> void:
+	if SaveData.is_logged_in():
+		_account.text = Texts.t("shop_account", { "name": SaveData.username, "email": SaveData.email })
+	else:
+		_account.text = Texts.t("shop_login_hint")
+	_login_btn.visible = not SaveData.is_logged_in()
+	if _back != null:   # not while the UI is still being built
+		_link_focus()
+
+
+## The login panel on top of the shop; after a login the cards show the account's skins.
+func open_login() -> void:
+	if _login_panel != null:
+		return
+	_login_panel = LoginPanel.new()
+	_login_panel.closed.connect(func(logged_in: bool) -> void:
+		_login_panel = null
+		if logged_in:
+			_set_status("")
+			refresh()
+		else:
+			_link_focus(true))
+	add_child(_login_panel)
+
+
+func has_popup() -> bool:
+	return _login_panel != null and is_instance_valid(_login_panel)
 
 
 func _build_waiting_overlay() -> void:
@@ -171,7 +194,9 @@ func _link_focus(force_first := false) -> void:
 		column.append(card_buttons[0])
 	if _retry_btn.visible:
 		column.append(_retry_btn)
-	column.append_array([_email_edit, _name_edit, _back])
+	if _login_btn.visible:
+		column.append(_login_btn)
+	column.append(_back)
 	UiKit.link_focus(card_buttons, true, false)
 	UiKit.link_focus(column, true, false)
 	var below: Control = column[1] if column.size() > 1 else _back
@@ -244,6 +269,9 @@ func _make_card(skin_id: String, info: Dictionary) -> Control:
 	elif SaveData.has_skin(skin_id):
 		text = Texts.t("shop_select")
 		action = func() -> void: Skins.set_skin(skin_id)
+	elif not SaveData.is_logged_in():
+		text = Texts.t("shop_login_to_buy")
+		action = open_login
 	else:
 		text = Texts.t("shop_buy")
 		action = _on_buy_pressed.bind(skin_id)
@@ -254,20 +282,22 @@ func _make_card(skin_id: String, info: Dictionary) -> Control:
 
 
 func _on_buy_pressed(skin_id: String) -> void:
-	var email := _email_edit.text.strip_edges()
-	if not email.is_empty() and _email_re.search(email) == null:
-		_set_status(Texts.t("shop_invalid_email"))
+	if not SaveData.is_logged_in():
+		open_login()
 		return
-	SaveData.email = email
-	SaveData.player_name = _name_edit.text.strip_edges()
-	SaveData.save()
 	_set_status("")
 	_show_waiting(true)
 	var r: Dictionary = await ShopService.buy(skin_id)
 	if r.ok:
 		return   # waiting overlay stays until purchase_state_changed
 	_show_waiting(false)
-	match str(r.error):
+	_show_buy_error(str(r.error))
+
+
+func _show_buy_error(error: String) -> void:
+	match error:
+		"login_required":
+			open_login()
 		"already_owned":
 			_set_status(Texts.t("shop_already_owned"))
 			_rebuild_cards()
@@ -276,7 +306,7 @@ func _on_buy_pressed(skin_id: String) -> void:
 		"offline", "payment_unavailable":
 			_set_status(Texts.t("shop_offline"))
 		_:
-			_set_status(Texts.t("shop_error", { "error": str(r.error) }))
+			_set_status(Texts.t("shop_error", { "error": error }))
 
 
 func _on_purchase_state_changed(_order_id: String, state: String) -> void:
@@ -327,3 +357,4 @@ func _is_free(price: Variant) -> bool:
 func _format_price(price: Variant) -> String:
 	var value := float(str(price))
 	return str(int(value)) if is_equal_approx(value, roundf(value)) else "%.2f" % value
+

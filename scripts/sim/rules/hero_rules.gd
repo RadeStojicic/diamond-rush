@@ -18,7 +18,7 @@ extends RefCounted
 ## - Boulders can be pushed left/right after a short charge (see _push_attempt).
 ## - The hero can walk onto a chest (not one still hidden in the wall); finishing the step on a
 ##   closed chest opens it (chest_opened): a gold chest gives GOLD_CHEST_DIAMONDS, a blue chest the
-##   room's main diamond. The chest stays in its cell, solid for everything except the hero.
+##   room's main diamond, a heart chest a life (heart_found). The chest stays in its cell, solid for everything except the hero.
 ## - Message blocks ('N') can be walked onto; boulders rest on them (and on chests), never on the
 ##   hero standing there.
 ## - Room 2: thin ice is a solid block. The first touch cracks it; pushing into it for
@@ -249,16 +249,27 @@ static func is_chest_hidden(chest: SimObject) -> bool:
 	return chest.data.get("hidden", false)
 
 
+## A heart chest (level JSON "heart_chests"): a gold chest with a life inside instead of fragments.
+static func is_heart_chest(chest: SimObject) -> bool:
+	return chest.data.get("heart", false)
+
+
 ## Opens a closed chest: a gold chest gives its fragments (one diamond_collected each), the blue
-## main chest the key diamond (key_collected). A chest hidden in the wall does not open.
+## main chest the key diamond (key_collected), a heart chest a life (heart_found; the controller
+## counts lives and caps them at SimTypes.LIVES). A chest hidden in the wall does not open.
 static func open_chest(state: SimState, chest: SimObject, events: Array[Dictionary]) -> void:
 	if is_chest_open(chest) or is_chest_hidden(chest):
 		return
 	chest.data["open"] = true
+	var heart := is_heart_chest(chest)
 	var count := SimTypes.GOLD_CHEST_DIAMONDS if chest.kind == SimTypes.Kind.CHEST_GOLD else SimTypes.BLUE_CHEST_DIAMONDS
-	events.append({ "type": "chest_opened", "cell": chest.cell, "kind": chest.kind, "diamonds": count })
+	if heart:
+		count = 0
+	events.append({ "type": "chest_opened", "cell": chest.cell, "kind": chest.kind, "diamonds": count, "heart": heart })
 	for i in count:
 		_count_diamond(state, chest.cell, events)
+	if heart:
+		events.append({ "type": "heart_found", "cell": chest.cell })
 	if chest.kind == SimTypes.Kind.CHEST_BLUE:
 		state.has_key = true
 		events.append({ "type": "key_collected", "cell": chest.cell })

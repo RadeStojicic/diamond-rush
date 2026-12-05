@@ -28,7 +28,15 @@ func _ready() -> void:
 	_poll_timer.wait_time = POLL_INTERVAL
 	_poll_timer.timeout.connect(_poll)
 	add_child(_poll_timer)
+	SaveData.account_changed.connect(_on_account_changed)
 	refresh_entitlements.call_deferred()
+
+
+## Another account (or the guest): its own skins from the backend.
+func _on_account_changed() -> void:
+	cancel()
+	await refresh_entitlements()
+	EventBus.skin_changed.emit(Skins.current_skin())   # the shop and the hero redraw
 
 
 func is_buying() -> bool:
@@ -51,7 +59,10 @@ func fetch_catalog() -> bool:
 
 ## Server is the source of truth for owned skins; the result is cached in SaveData.
 func refresh_entitlements() -> bool:
-	var r := await _call(HTTPClient.METHOD_GET, "/api/entitlements/%s" % SaveData.player_id)
+	var asked_for := SaveData.player_id
+	var r := await _call(HTTPClient.METHOD_GET, "/api/entitlements/%s" % asked_for)
+	if asked_for != SaveData.player_id:
+		return false   # logged in or out meanwhile: that answer belongs to the other player
 	if r.ok and r.data is Dictionary and r.data.get("skins") is Array:
 		SaveData.set_owned_skins(r.data["skins"])
 		return true
@@ -63,6 +74,8 @@ func refresh_entitlements() -> bool:
 func buy(skin_id: String) -> Dictionary:
 	if is_buying():
 		return { "ok": false, "error": "busy" }
+	if not SaveData.is_logged_in():
+		return { "ok": false, "error": "login_required" }   # guests play, accounts buy
 	last_message = ""
 	var r := await _call(HTTPClient.METHOD_POST, "/api/purchase", {
 		"playerId": SaveData.player_id,
