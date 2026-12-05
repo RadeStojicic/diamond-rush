@@ -165,7 +165,7 @@ func gate_center() -> Variant:
 
 
 ## Which picture a terrain cell shows: "wall", "wall_note", "wall_top", "bush", "secret",
-## "secret_top" or "" (tests, debug).
+## "secret_top", "wall_message_paper", "wall_message_sign" or "" (tests, debug).
 func terrain_tile_name(cell: Vector2i) -> String:
 	var source := _terrain.get_cell_source_id(cell)
 	if source == -1:
@@ -173,6 +173,10 @@ func terrain_tile_name(cell: Vector2i) -> String:
 	var col := _terrain.get_cell_atlas_coords(cell).x
 	if source == ThemeArt.SRC_TALL:
 		return "secret_top" if col == ThemeArt.COL_SECRET_TOP else "wall_top"
+	if col == ThemeArt.COL_MSG_PAPER:
+		return "wall_message_paper"
+	if col == ThemeArt.COL_MSG_SIGN:
+		return "wall_message_sign"
 	if col == ThemeArt.COL_SECRET:
 		return "secret"
 	if col == ThemeArt.COL_CRACK:
@@ -578,10 +582,15 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_SECRET, 0))
 			else:
 				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.COL_SECRET_TOP, 0))
+		SimTypes.Terrain.MESSAGE:
+			var block_id := state.messages[state.index(cell)]
+			var block_style: String = state.message_styles.get(block_id, "paper")
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.MESSAGE_COLUMNS.get(block_style, ThemeArt.COL_MSG_PAPER), 0))
 		SimTypes.Terrain.WALL:
-			if not state.messages[state.index(cell)].is_empty():
-				var note := ThemeArt.COL_NOTE + ThemeArt.variant(cell.x, cell.y, ThemeArt.NOTE_VARIANTS)
-				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(note, 0))
+			var msg_id := state.messages[state.index(cell)]
+			if not msg_id.is_empty():
+				var style: String = state.message_styles.get(msg_id, "paper")
+				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.MESSAGE_COLUMNS.get(style, ThemeArt.COL_MSG_PAPER), 0))
 			elif not _looks_like_wall(state, above):
 				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
 			else:

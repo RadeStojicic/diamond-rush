@@ -12,6 +12,9 @@ var selected_skin: String = "default"
 var language: String = "sr"
 var email: String = ""
 var player_name: String = ""
+## The run in progress, {room, fragments, has_key_diamond, lives, room_state}; empty = no
+## saved game (CONTINUE is disabled). Written when a room starts and when it is completed.
+var progress: Dictionary = {}
 
 
 func _ready() -> void:
@@ -33,6 +36,8 @@ func load_save() -> void:
 	language = str(data.get("language", "sr"))
 	email = str(data.get("email", ""))
 	player_name = str(data.get("player_name", ""))
+	var p: Variant = data.get("progress", {})
+	progress = p if p is Dictionary and str((p as Dictionary).get("room", "")) != "" else {}
 	if not owned_skins.has(selected_skin):
 		selected_skin = "default"
 	if player_id.is_empty():
@@ -52,6 +57,7 @@ func save() -> void:
 		"language": language,
 		"email": email,
 		"player_name": player_name,
+		"progress": progress,
 	}, "\t"))
 
 
@@ -84,3 +90,27 @@ func _to_skin_list(value: Variant) -> Array[String]:
 			if not result.has(s):
 				result.append(s)
 	return result
+
+
+## True when there is a game to continue.
+func has_progress() -> bool:
+	return not progress.is_empty()
+
+
+## Saves the run: the room to continue in and what the player has collected.
+## `room_state` is reserved for a mid-room snapshot (unused: rooms restart from the start).
+func save_progress(room: String, fragments: int = 0, has_key_diamond: bool = false, lives: int = 3) -> void:
+	progress = {
+		"room": room,
+		"fragments": fragments,
+		"has_key_diamond": has_key_diamond,
+		"lives": lives,
+		"room_state": {},
+	}
+	save()
+
+
+## NEW GAME (and the end of the game): forget the run, keep skins and settings.
+func clear_progress() -> void:
+	progress = {}
+	save()

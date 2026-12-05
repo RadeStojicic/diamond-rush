@@ -29,6 +29,10 @@ const COL_SECRET := COL_BUSH + BUSH_VARIANTS
 ## Snake crack ('K') and stone door ('Q'); generated until the new wall tiles arrive.
 const COL_CRACK := COL_SECRET + 1
 const COL_DOOR := COL_CRACK + 1
+## Message walls (<theme>_wall_message_paper.png / _sign.png; the note pictures until they exist).
+const COL_MSG_PAPER := COL_DOOR + 1
+const COL_MSG_SIGN := COL_MSG_PAPER + 1
+const MESSAGE_COLUMNS := { "paper": COL_MSG_PAPER, "sign": COL_MSG_SIGN }
 const COL_SECRET_TOP := TALL_VARIANTS
 ## How dark the crack is (1 = invisible). Players should be able to spot it, barely.
 const CRACK_SHADE := 0.62
@@ -160,6 +164,8 @@ func _build(p_theme: String) -> void:
 	var slab := door_image(walls[0])
 	square.append(slab)
 	door_slab = ImageTexture.create_from_image(slab)
+	square.append(_tile_image("wall_message_paper", notes[0]))
+	square.append(_tile_image("wall_message_sign", notes[1 % notes.size()]))
 	tops.append(cracked_copy(tops[0], TALL_RISE))
 	_add_strip(terrain_set, SRC_SQUARE, square, Vector2i(SOURCE, SOURCE), 0)
 	_add_strip(terrain_set, SRC_TALL, tops, Vector2i(SOURCE, SOURCE + TALL_RISE), TALL_RISE / 2)
@@ -296,6 +302,18 @@ static func glow_image(color_name: String) -> Image:
 func _tile_path(thing: String, n: int) -> String:
 	var suffix := "" if n == 0 else "_%d" % n
 	return "res://assets/tiles/%s/%s_%s%s.png" % [theme, theme, thing, suffix]
+
+
+## One picture <theme>_<thing>.png (no number), or `fallback`.
+func _tile_image(thing: String, fallback: Image) -> Image:
+	var tex := _load(_tile_path(thing, 0))
+	if tex == null:
+		return fallback
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	return img
 
 
 ## `count` pictures <theme>_<thing>_1..count; missing ones repeat the first found or `fallback`.

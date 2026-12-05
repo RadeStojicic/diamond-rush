@@ -62,9 +62,10 @@ func test_hidden_chest_opens_only_after_it_is_revealed() -> void:
 	assert_eq(s.diamonds_total, SimTypes.GOLD_CHEST_DIAMONDS, "its fragments count")
 	_run(s, 20, SimInput.new(Vector2i.RIGHT))
 	assert_true(not HeroRules.is_chest_open(chest), "a wall does not open")
+	assert_eq(s.hero.cell, Vector2i(1, 1), "a hidden chest is a wall: the hero can not get onto it")
 	chest.data.erase("hidden")
-	_run(s, 4, SimInput.new(Vector2i.RIGHT))
-	assert_true(HeroRules.is_chest_open(chest), "opens once revealed")
+	_run(s, 1 + Consts.STEP_TICKS, SimInput.new(Vector2i.RIGHT))
+	assert_true(HeroRules.is_chest_open(chest), "opens once revealed and the hero stands on it")
 	assert_eq(s.diamonds_collected, 3, "3 fragments")
 
 

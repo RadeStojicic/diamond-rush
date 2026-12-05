@@ -59,7 +59,8 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 			return
 	var below := obj.cell + SimTypes.DOWN
 
-	if below == state.hero.cell:
+	# On a chest or a message block the hero is safe: the object lands on that instead.
+	if below == state.hero.cell and not HeroRules.stands_on_support(state):
 		if obj.fall_count == 0:
 			return  # resting: never starts falling into the hero
 		if obj.kind == SimTypes.Kind.DIAMOND:

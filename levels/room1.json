@@ -3,10 +3,12 @@
   "fragments_needed": 15,
   "snake_dir": "right",
   "messages": [
-    { "x": 4, "y": 21, "id": "r1_msg_start" },
-    { "x": 22, "y": 21, "id": "r1_msg_boulder" },
-    { "x": 16, "y": 8, "id": "r1_msg_stuck" },
-    { "x": 14, "y": 3, "id": "r1_msg_hero" }
+    { "x": 1, "y": 23, "id": "r1_msg_welcome", "style": "paper" },
+    { "x": 4, "y": 18, "id": "r1_msg_friend", "style": "sign" },
+    { "x": 4, "y": 21, "id": "r1_msg_start", "style": "paper" },
+    { "x": 22, "y": 21, "id": "r1_msg_boulder", "style": "paper" },
+    { "x": 16, "y": 9, "id": "r1_msg_stuck", "style": "sign" },
+    { "x": 14, "y": 3, "id": "r1_msg_hero", "style": "paper" }
   ],
   "chambers": [
     { "x": 14, "y": 11, "size": 7, "plate": { "x": 22, "y": 16 } }

@@ -1,73 +1,385 @@
 extends Control
-## Title screen (main menu). Owner: Developer B.
-## Drawn over room1, which runs behind it with input disabled. main_flow.gd reacts to the signals.
+## Title screen and main menu (one scene, menu_mockup_v2.png). Owner: Developer B.
+##   Title: background, logo, tagline, "PRESS ANY KEY" blinking.
+##   Any key -> main menu: dark overlay, the buttons slide up and fade in.
+## Settings and the NEW GAME confirmation open on top of it; main_flow.gd
+## reacts to the signals (NEW GAME, CONTINUE, SHOP, QUIT).
+##
+## Until the clean background (title_bg.png) arrives, title_placeholder_full.png is used: logo,
+## tagline and both heroes are baked into it, so the animated layers are not drawn.
 
-signal play_pressed
+signal new_game_pressed
+signal continue_pressed
 signal shop_pressed
 signal quit_pressed
 
-var _menu: VBoxContainer
+const STAGE := Vector2(1280, 720)
+const MENU_X := 640.0
+const MENU_FIRST_Y := 333.0   # centre of the first button (menu centred under the tagline)
+const MENU_STEP := 66.0
+const PRESS_Y := 660.0
+const TAGLINE_Y := 210.0
+const TAGLINE_COLOR := Color("#B8F0F0")
+const LOGO_CENTER := Vector2(640, 120)
+const NEW_HERO_FEET := Vector2(515, 570)
+const OLD_HERO_FEET := Vector2(780, 570)
+const CRACK_COLOR := Color(0.45, 1.0, 1.0)
+## The glowing crack through the middle of the picture (title art coordinates).
+const CRACK: PackedVector2Array = [
+	Vector2(712, 0), Vector2(695, 70), Vector2(706, 140), Vector2(680, 200), Vector2(672, 260),
+	Vector2(648, 320), Vector2(662, 380), Vector2(640, 440), Vector2(652, 500), Vector2(630, 560),
+	Vector2(648, 620), Vector2(660, 720),
+]
+
+enum Mode { PRESS, MENU }
+
+var mode := Mode.PRESS
+## Buttons by id (new_game, continue, shop, settings, quit). The credits play after the ending.
+var buttons: Dictionary = {}
+
+var _stage: Control
+var _dim: ColorRect
+var _press: Label
+var _menu: Control
+var _popup: Control = null    # settings / confirm on top
+var _blink := 0.0
+var _menu_tween: Tween
+var _last_focus: Control = null
+var _final_art := false
+# animated layers (final art only)
+var _crack: Line2D
+var _flicker_wait := 0.0
+var _spark_wait := 0.0
+var _sparks: Array[Dictionary] = []   # { sprite, t }
+var _heroes: Array[Dictionary] = []   # { rect, frames, t }
+var _logo: TextureRect
+var _logo_ghost: TextureRect
+var _glitch_wait := 5.0
+var _glitch_left := 0.0
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	Texts.language_changed.connect(func(_l: String) -> void: _build())
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP   # nothing behind the title gets clicks
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_final_art = UiKit.menu_art("title_bg.png") != null
 	_build()
+	Texts.language_changed.connect(func(_l: String) -> void: _update_texts())
 
 
 func _build() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
+	# picture behind the 1280 x 720 stage on wider screens (darkened copy, cropped)
+	var filler := TextureRect.new()
+	filler.texture = _background()
+	filler.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	filler.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	filler.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	filler.modulate = Color(0.5, 0.5, 0.5)
+	filler.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(filler)
 
-	# darker on the left where the menu sits, the level stays visible on the right
-	var shade := TextureRect.new()
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0, 0, 0, 0.85))
-	grad.set_color(1, Color(0, 0, 0, 0.1))
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.fill_to = Vector2(1, 0)
-	shade.texture = tex
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
+	_stage = Control.new()
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.set_anchors_preset(Control.PRESET_CENTER)
+	_stage.offset_left = -STAGE.x / 2
+	_stage.offset_right = STAGE.x / 2
+	_stage.offset_top = -STAGE.y / 2
+	_stage.offset_bottom = STAGE.y / 2
+	add_child(_stage)
 
-	_menu = VBoxContainer.new()
-	_menu.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_menu.position.x = 120
-	_menu.add_theme_constant_override("separation", 14)
+	var bg := TextureRect.new()
+	bg.texture = _background()
+	bg.size = STAGE
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(bg)
+
+	if _final_art:
+		_build_animated_layers()
+
+	_press = UiKit.menu_label("", 20)
+	_press.size = Vector2(STAGE.x, 40)
+	_press.position = Vector2(0, PRESS_Y - 20)
+	_stage.add_child(_press)
+
+	_dim = ColorRect.new()
+	_dim.color = Color(0, 0, 0, 0.45)
+	_dim.modulate.a = 0.0
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_dim)
+
+	# the menu sits above the dark overlay, in the stage's coordinates
+	_menu = Control.new()
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.set_anchors_preset(Control.PRESET_CENTER)
+	_menu.offset_left = -STAGE.x / 2
+	_menu.offset_right = STAGE.x / 2
+	_menu.offset_top = -STAGE.y / 2
+	_menu.offset_bottom = STAGE.y / 2
+	_menu.visible = false
 	add_child(_menu)
-
-	var logo := UiKit.label("DIAMOND RUSH", 72, HORIZONTAL_ALIGNMENT_LEFT)
-	logo.add_theme_color_override("font_color", UiKit.ACCENT)
-	_menu.add_child(logo)
-	var tagline := UiKit.label(Texts.t("title_tagline"), 24, HORIZONTAL_ALIGNMENT_LEFT)
-	tagline.modulate.a = 0.8
-	_menu.add_child(tagline)
-	_menu.add_child(_spacer(28))
-
-	for b: Button in [
-		UiKit.button(Texts.t("title_play"), play_pressed.emit),
-		UiKit.button(Texts.t("title_shop"), shop_pressed.emit),
-		UiKit.button(Texts.t("title_language"), Texts.cycle_language),
-		UiKit.button(Texts.t("title_quit"), quit_pressed.emit),
-	]:
-		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var actions := {
+		"new_game": _on_new_game,
+		"continue": continue_pressed.emit,
+		"shop": shop_pressed.emit,
+		"settings": open_settings,
+		"quit": quit_pressed.emit,
+	}
+	for id: String in actions:
+		var b := UiKit.menu_button("", actions[id])
+		b.focus_entered.connect(func() -> void: _last_focus = b)
 		_menu.add_child(b)
-	focus()
+		buttons[id] = b
+	buttons["quit"].visible = not OS.has_feature("web")
+	_update_texts()
 
 
-## Puts keyboard focus on Play (call when the screen is shown again).
+func _background() -> Texture2D:
+	var final := UiKit.menu_art("title_bg.png")
+	return final if final != null else UiKit.menu_art("title_placeholder_full.png")
+
+
+## Steps 2-6 of the title (only with the clean background): crack glow and sparks, both
+## heroes breathing, the logo with its glitch, the tagline.
+func _build_animated_layers() -> void:
+	_crack = Line2D.new()
+	_crack.points = CRACK
+	_crack.width = 7.0
+	_crack.default_color = CRACK_COLOR
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_crack.material = add
+	_stage.add_child(_crack)
+
+	_add_hero(["new_hero_title_1.png", "new_hero_title_2.png"], NEW_HERO_FEET)
+	_add_hero(["old_hero_title_192.png", "old_hero_title_192_2.png"], OLD_HERO_FEET)
+
+	var logo_tex := UiKit.menu_art("logo_lost_fragment_big.png")
+	_logo_ghost = TextureRect.new()
+	_logo_ghost.texture = logo_tex
+	_logo_ghost.visible = false
+	_stage.add_child(_logo_ghost)
+	_logo = TextureRect.new()
+	_logo.texture = logo_tex
+	_stage.add_child(_logo)
+	_place_logo(0.0)
+
+	var tagline := UiKit.menu_label("Only one version can exist.", 22, TAGLINE_COLOR)
+	tagline.size = Vector2(STAGE.x, 40)
+	tagline.position = Vector2(0, TAGLINE_Y - 20)
+	_stage.add_child(tagline)
+
+
+func _add_hero(files: Array, feet: Vector2) -> void:
+	var frames: Array[Texture2D] = []
+	for f: String in files:
+		var tex := UiKit.menu_art(f)
+		if tex != null:
+			frames.append(tex)
+	if frames.is_empty():
+		return
+	var rect := TextureRect.new()
+	rect.texture = frames[0]
+	rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # the old hero must stay blocky
+	rect.position = feet - Vector2(frames[0].get_width() / 2.0, frames[0].get_height())
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(rect)
+	_heroes.append({ "rect": rect, "frames": frames, "t": randf() })
+
+
+func _place_logo(offset_x: float) -> void:
+	if _logo == null or _logo.texture == null:
+		return
+	var s := _logo.texture.get_size()
+	_logo.position = LOGO_CENTER - s / 2 + Vector2(offset_x, 0)
+
+
+func _update_texts() -> void:
+	_press.text = Texts.t("menu_press_any_key")
+	var ids := { "new_game": "menu_new_game", "continue": "menu_continue", "shop": "menu_shop",
+		"settings": "menu_settings", "quit": "menu_quit" }
+	for id: String in ids:
+		buttons[id].text = Texts.t(ids[id])
+
+
+# ---------------------------------------------------------------- title <-> menu
+
+## Any key on the title: dark overlay, the buttons slide up 40 px and fade in, one after another.
+func open_menu() -> void:
+	if mode == Mode.MENU:
+		return
+	mode = Mode.MENU
+	_press.visible = false
+	buttons["continue"].disabled = not SaveData.has_progress()
+	_menu.visible = true
+	var shown: Array = []
+	var y := MENU_FIRST_Y
+	for id: String in buttons:
+		var b: Button = buttons[id]
+		if not b.visible:
+			continue
+		b.size = UiKit.MENU_BUTTON_SIZE
+		b.position = Vector2(MENU_X - b.size.x / 2, y - b.size.y / 2)
+		y += MENU_STEP
+		shown.append(b)
+	if _menu_tween:
+		_menu_tween.kill()
+	_menu_tween = create_tween().set_parallel(true)
+	_menu_tween.tween_property(_dim, "modulate:a", 1.0, 0.3)
+	for i in shown.size():
+		var b: Button = shown[i]
+		var end_y := b.position.y
+		b.position.y = end_y + 40
+		b.modulate.a = 0.0
+		_menu_tween.tween_property(b, "position:y", end_y, 0.3).set_delay(i * 0.05) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_menu_tween.tween_property(b, "modulate:a", 1.0, 0.3).set_delay(i * 0.05)
+	UiKit.link_focus(shown)
+
+
+## Esc in the menu: back to "PRESS ANY KEY".
+func close_menu() -> void:
+	if mode == Mode.PRESS:
+		return
+	mode = Mode.PRESS
+	if _menu_tween:
+		_menu_tween.kill()
+	_menu.visible = false
+	_press.visible = true
+	_blink = 0.0
+	_menu_tween = create_tween()
+	_menu_tween.tween_property(_dim, "modulate:a", 0.0, 0.3)
+
+
+## Focus back on the menu (after the shop closes).
 func focus() -> void:
-	if is_instance_valid(_menu):
-		UiKit.focus_first(_menu)
+	if mode != Mode.MENU or _popup != null:
+		return
+	if is_instance_valid(_last_focus) and _last_focus.visible and not (_last_focus as Button).disabled:
+		_last_focus.grab_focus.call_deferred()
+	else:
+		buttons["new_game"].grab_focus.call_deferred()
 
 
-func _spacer(h: float) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(0, h)
-	return c
+func _on_new_game() -> void:
+	if not SaveData.has_progress():
+		new_game_pressed.emit()
+		return
+	var dialog := ConfirmDialog.create(Texts.t("confirm_new_game"))
+	dialog.answered.connect(func(yes: bool) -> void:
+		_popup = null
+		if yes:
+			new_game_pressed.emit()
+		else:
+			focus())
+	_open_popup(dialog)
+
+
+func open_settings() -> void:
+	var panel := SettingsPanel.new()
+	panel.closed.connect(func() -> void:
+		_popup = null
+		focus())
+	_open_popup(panel)
+
+
+func _open_popup(popup: Control) -> void:
+	_popup = popup
+	add_child(popup)
+
+
+func has_popup() -> bool:
+	return _popup != null and is_instance_valid(_popup)
+
+
+# ---------------------------------------------------------------- input and animation
+
+func _unhandled_input(event: InputEvent) -> void:
+	if has_popup() or not is_visible_in_tree():
+		return
+	var pressed := event.is_pressed() and not event.is_echo()
+	if not pressed:
+		return
+	if mode == Mode.PRESS:
+		if event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton:
+			if event.is_action(&"toggle_fullscreen"):
+				return
+			get_viewport().set_input_as_handled()
+			Audio.play_sfx(&"confirm")
+			open_menu()
+	elif event.is_action_pressed(&"pause") or event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		Audio.play_sfx(&"click")
+		close_menu()
+
+
+func _process(delta: float) -> void:
+	if mode == Mode.PRESS:
+		# 0.6 s on, 0.4 s off
+		_blink = fmod(_blink + delta, 1.0)
+		_press.modulate.a = 1.0 if _blink < 0.6 else 0.0
+	if _final_art:
+		_animate(delta)
+
+
+func _animate(delta: float) -> void:
+	# crack glow flickers between 0.6 and 1.0, a new value every 0.05-0.2 s
+	_flicker_wait -= delta
+	if _flicker_wait <= 0.0:
+		_flicker_wait = randf_range(0.05, 0.2)
+		_crack.modulate.a = randf_range(0.6, 1.0)
+	# 2-4 sparks per second along the crack, 4 frames at 12 fps, once
+	_spark_wait -= delta
+	if _spark_wait <= 0.0:
+		_spark_wait = 1.0 / randf_range(2.0, 4.0)
+		_spawn_spark()
+	for i in range(_sparks.size() - 1, -1, -1):
+		var s: Dictionary = _sparks[i]
+		s["t"] += delta
+		var frame := int(s["t"] * 12.0)
+		var frames: Array = s["frames"]
+		if frame >= frames.size():
+			(s["sprite"] as Node).queue_free()
+			_sparks.remove_at(i)
+		else:
+			(s["sprite"] as Sprite2D).texture = frames[frame]
+	# heroes breathe at 2 fps
+	for h in _heroes:
+		h["t"] += delta
+		var frames: Array = h["frames"]
+		(h["rect"] as TextureRect).texture = frames[int(h["t"] * 2.0) % frames.size()]
+	# logo glitch: every 4-6 s for 0.15 s, shifted +-6 px with a cyan / magenta copy
+	if _logo == null:
+		return
+	if _glitch_left > 0.0:
+		_glitch_left -= delta
+		if _glitch_left <= 0.0:
+			_place_logo(0.0)
+			_logo_ghost.visible = false
+		elif Engine.get_process_frames() % 3 == 0:
+			_place_logo(randf_range(-6.0, 6.0))
+			_logo_ghost.visible = randf() < 0.7
+			_logo_ghost.position = _logo.position + Vector2(randf_range(-6.0, 6.0), 0)
+			_logo_ghost.modulate = Color(0.2, 1.0, 1.0, 0.6) if randf() < 0.5 else Color(1.0, 0.2, 1.0, 0.6)
+	else:
+		_glitch_wait -= delta
+		if _glitch_wait <= 0.0:
+			_glitch_wait = randf_range(4.0, 6.0)
+			_glitch_left = 0.15
+
+
+func _spawn_spark() -> void:
+	var frames: Array[Texture2D] = []
+	for i in range(1, 5):
+		var tex := UiKit.menu_art("spark_%d.png" % i)
+		if tex != null:
+			frames.append(tex)
+	if frames.is_empty():
+		return
+	var seg := randi() % (CRACK.size() - 1)
+	var sprite := Sprite2D.new()
+	sprite.texture = frames[0]
+	sprite.position = CRACK[seg].lerp(CRACK[seg + 1], randf())
+	sprite.rotation = randf() * TAU
+	_stage.add_child(sprite)
+	_sparks.append({ "sprite": sprite, "frames": frames, "t": 0.0 })

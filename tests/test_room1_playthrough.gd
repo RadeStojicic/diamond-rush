@@ -42,7 +42,8 @@ func test_room1_full_playthrough() -> void:
 	assert_eq(_s.needed(), 15, "15 fragments needed")
 	assert_eq(_s.diamonds_total, 18, "15 on the map + 3 in the hidden chest")
 	var avoid := HOLDING + [SNAKE_CORRIDOR]
-	var keep_friend := avoid + [Rect2i(2, 24, 1, 1)]
+	# the friend snake at (2,18) is freed by cutting the bush beside it: (3,18) or (2,19)
+	var keep_friend := avoid + [Rect2i(3, 18, 1, 1), Rect2i(2, 19, 1, 1)]
 
 	# start cave: three fragments, leaving the snake trapped for now
 	_go(Vector2i(5, 24), keep_friend)
@@ -84,8 +85,8 @@ func test_room1_full_playthrough() -> void:
 	_go(Vector2i(34, 22), bottom + [Rect2i(34, 19, 1, 2)])  # not under the boulder at (34,18)
 	_push(Vector2i.LEFT, 2)
 	_go(Vector2i(28, 21), bottom)
-	# back to the start cave and free the friend
-	_go(Vector2i(2, 24), bottom)
+	# back to the start cave and free the friend (cut the bush under it)
+	_go(Vector2i(2, 19), bottom)
 	_expect_event("friend_freed")
 	# under the crack: the snake slips in and opens the stone door from inside
 	_go(Vector2i(5, 18), avoid)

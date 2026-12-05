@@ -1,37 +1,66 @@
 extends Control
-## Pause menu (Esc during a room). Owner: Developer B.
-## main_flow.gd pauses the tree and reacts to the signals; this screen only shows buttons.
+## Pause menu (Esc during a room): RESUME, RESTART ROOM, SETTINGS, MAIN MENU on the stone panel.
+## Owner: Developer B. main_flow.gd pauses the tree and reacts to the signals; SETTINGS opens
+## the settings panel on top of this menu.
 
 signal resume_pressed
 signal restart_pressed
-signal shop_pressed
 signal title_pressed
 
-var _menu: VBoxContainer
+var _buttons: Array = []
+var _settings: SettingsPanel = null
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Texts.language_changed.connect(func(_l: String) -> void: _build())
 	_build()
 
 
 func _build() -> void:
 	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-	add_child(UiKit.backdrop())
-	_menu = UiKit.centered_column(14)
-	add_child(_menu)
-	_menu.add_child(UiKit.label(Texts.t("pause_title"), 48))
-	_menu.add_child(UiKit.button(Texts.t("pause_resume"), resume_pressed.emit))
-	_menu.add_child(UiKit.button(Texts.t("pause_restart"), restart_pressed.emit))
-	_menu.add_child(UiKit.button(Texts.t("pause_shop"), shop_pressed.emit))
-	_menu.add_child(UiKit.button(Texts.t("pause_fullscreen"), Display.toggle_fullscreen))
-	_menu.add_child(UiKit.button(Texts.t("pause_to_title"), title_pressed.emit))
-	focus()
+		if child != _settings:
+			remove_child(child)
+			child.queue_free()
+	var dim := UiKit.backdrop(Color(0, 0, 0, 0.6))
+	add_child(dim)
+	move_child(dim, 0)
+	var panel := UiKit.menu_panel(Vector2(440, 420))
+	add_child(panel)
+	move_child(panel, 1)
+
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override(&"separation", 14)
+	panel.add_child(box)
+	box.add_child(UiKit.menu_label(Texts.t("pause_title"), 28, UiKit.ACCENT))
+	var size := Vector2(320, 56)
+	_buttons = [
+		UiKit.menu_button(Texts.t("pause_resume"), resume_pressed.emit, size),
+		UiKit.menu_button(Texts.t("pause_restart"), restart_pressed.emit, size),
+		UiKit.menu_button(Texts.t("pause_settings"), open_settings, size),
+		UiKit.menu_button(Texts.t("pause_main_menu"), title_pressed.emit, size),
+	]
+	for b: Button in _buttons:
+		box.add_child(b)
+	UiKit.link_focus(_buttons, true, _settings == null)
+
+
+func open_settings() -> void:
+	if _settings != null:
+		return
+	_settings = SettingsPanel.new()
+	_settings.closed.connect(func() -> void:
+		_settings = null
+		focus())
+	add_child(_settings)
+
+
+func is_settings_open() -> bool:
+	return _settings != null
 
 
 func focus() -> void:
-	if is_instance_valid(_menu):
-		UiKit.focus_first(_menu)
+	if not _buttons.is_empty() and is_instance_valid(_buttons[0]) and _settings == null:
+		(_buttons[0] as Control).grab_focus.call_deferred()

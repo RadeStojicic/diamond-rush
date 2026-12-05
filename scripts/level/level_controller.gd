@@ -56,12 +56,8 @@ const CHEST_LOCK_TIME := 1.5
 const GATE_HINT_TIME := 2.0
 ## Water escape: camera rumble (screen px) normally, 2 rows from the water, 1 row from it.
 const RUMBLE_PX: Array[float] = [3.0, 6.0, 9.0]
-## Story lines when the door slams shut (texts for Developer B: r1_escape_1..3).
-const ESCAPE_LINES: PackedStringArray = [
-	"Wait! The temple is waking up.",
-	"There is only one way out. The open paths are traps.",
-	"Follow me. Don't stop.",
-]
+## Story lines when the door slams shut: text ids (data/texts.json, Developer B).
+const ESCAPE_LINES: PackedStringArray = ["r1_escape_1", "r1_escape_2", "r1_escape_3"]
 
 enum RotPhase { NONE, WARNING, TURNING }
 
@@ -88,6 +84,9 @@ var _rot_phase := RotPhase.NONE
 var _rot_time := 0.0
 ## Wall message Developer B is showing (message_nearby sent, message_left not yet), "" = none.
 var _shown_message := ""
+## Message block whose bubble was shown for the hero standing on it now (NONE when he is off every
+## block): stepping onto a block again shows it again.
+var _bubble_cell := MessageRules.NONE
 ## Lives left in this room (guide: 3; undo never gives one back).
 var lives := SimTypes.LIVES
 var _lock_time := 0.0
@@ -122,6 +121,7 @@ func _process(delta: float) -> void:
 	_gate_hint_cooldown = maxf(_gate_hint_cooldown - delta, 0.0)
 	if not is_dialog_open():
 		_advance(delta)
+	_update_message_bubble()
 	_update_escape_rumble()
 	_world.animation_locked = _anim_locked
 	_world.draw(state, _tick_acc / Consts.TICK)
@@ -196,6 +196,7 @@ func load_room(p_room_id: String) -> void:
 		return
 	last_error = ""
 	room_id = p_room_id
+	_bubble_cell = MessageRules.NONE
 	lives = SimTypes.LIVES
 	lives_changed.emit(lives)
 	_close_dialog()
@@ -480,6 +481,22 @@ func _sync_message() -> void:
 		EventBus.message_nearby.emit(now)
 
 
+## message_shown every time the hero arrives on a message block (once per arrival, not again
+## while he stays); Developer B shows the text on the message tablet. Waits while the player
+## cannot play (title menu behind, intro, dialog, rotation, death).
+func _update_message_bubble() -> void:
+	var cell := MessageRules.nearby_cell(state)
+	if cell == MessageRules.NONE:
+		_bubble_cell = MessageRules.NONE
+		return
+	if cell == _bubble_cell:
+		return  # already shown for this visit (also when he only walks over it)
+	if not _input_enabled or is_intro_playing() or is_dialog_open() or is_rotating() or state.hero_dead:
+		return
+	_bubble_cell = cell
+	EventBus.message_shown.emit(state.messages[state.index(cell)])
+
+
 # ---- room 1 guide: dialog, rumble, hints ----
 
 ## A dialog is showing: the sim waits.
@@ -544,7 +561,7 @@ func _show_dialog_line() -> void:
 		_dialog_layer.add_child(panel)
 		add_child(_dialog_layer)
 	_dialog_layer.visible = true
-	_dialog_label.text = "%s\n[any key]" % _dialog[_dialog_index]
+	_dialog_label.text = "%s\n[any key]" % Texts.t(_dialog[_dialog_index])
 	_dialog_label.visible_ratio = 0.0
 	_dialog_label.create_tween().tween_property(_dialog_label, "visible_ratio", 1.0, 0.5)
 
@@ -644,7 +661,8 @@ func _emit(events: Array[Dictionary]) -> void:
 					_gate_hint_cooldown = GATE_HINT_TIME
 					var missing := maxi(state.needed() - state.diamonds_collected, 0)
 					var no_key := state.key_required and not state.has_key
-					_world.show_gate_hint(_gate_hint_text(missing, no_key), GATE_HINT_TIME)
+					if use_builtin_dialog:  # else Developer B's message tablet shows it (gate_locked)
+						_world.show_gate_hint(_gate_hint_text(missing, no_key), GATE_HINT_TIME)
 					gate_locked.emit(missing, no_key)
 			"friend_freed":
 				_world.show_friend_heart()
@@ -678,7 +696,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				# The fragments inside reach the HUD through the diamond_collected events that follow.
 				_lock_time = CHEST_LOCK_TIME
 				if e["diamonds"] > 0:
-					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.04))
+					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.92))  # the fragment counter, top right
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				chest_opened.emit(e["cell"], e["kind"], e["diamonds"])
 			"secret_found":

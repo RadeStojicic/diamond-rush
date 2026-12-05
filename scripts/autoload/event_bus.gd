@@ -22,6 +22,7 @@ signal snake_killed(cell: Vector2i)
 signal ice_broken(origin_cell: Vector2i)                 # top-left cell of the 2×2 ice block
 signal message_nearby(msg_id: String)                    # hero is within 1 cell of a message
 signal message_left(msg_id: String)
+signal message_shown(msg_id: String)                     # bubble over a message wall (once per room)
 signal final_diamond_touched()                           # room 3, big diamond
 signal room_completed(room_id: String)                   # hero stepped onto the open exit
 

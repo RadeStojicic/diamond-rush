@@ -67,12 +67,16 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 	var state := SimState.new()
 	state.room_id = id
 	state.setup(width, rows.size())
+	var message_walls: Array[Vector2i] = []
 	for y in state.height:
 		for x in width:
 			var cell := Vector2i(x, y)
 			match rows[y][x]:
 				SimTypes.CHAR_WALL:
 					state.set_terrain(cell, SimTypes.Terrain.WALL)
+				SimTypes.CHAR_MESSAGE:
+					state.set_terrain(cell, SimTypes.Terrain.MESSAGE)
+					message_walls.append(cell)
 				SimTypes.CHAR_DIRT:
 					state.set_terrain(cell, SimTypes.Terrain.DIRT)
 				SimTypes.CHAR_BOULDER:
@@ -125,6 +129,9 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 		var json_error := _apply_json(state, json_text, json_source)
 		if not json_error.is_empty():
 			return Result.fail(json_error)
+	for cell in message_walls:
+		if state.messages[state.index(cell)].is_empty():
+			return Result.fail("%s:%d:%d: message wall 'N' has no entry in %s messages" % [txt_source, cell.y + 1, cell.x + 1, json_source])
 	state.exit_open = state.exit_ready()  # nothing to collect: the exit starts open
 
 	var result := Result.new()
@@ -157,7 +164,7 @@ static func _passable(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	return terrain == SimTypes.Terrain.NONE or terrain == SimTypes.Terrain.DIRT
+	return terrain == SimTypes.Terrain.NONE or terrain == SimTypes.Terrain.DIRT or terrain == SimTypes.Terrain.MESSAGE
 
 
 ## Cells reachable from `seeds` over passable cells, never entering cells set in `blocked`.
@@ -233,9 +240,14 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 				return "%s: id must be a non-empty string" % where
 			if not state.in_bounds(cell):
 				return "%s: cell %s is outside the level" % [where, cell]
-			if state.get_terrain(cell) != SimTypes.Terrain.WALL:
-				return "%s: cell %s is not a wall '#'" % [where, cell]
+			var t := state.get_terrain(cell)
+			if t != SimTypes.Terrain.WALL and t != SimTypes.Terrain.MESSAGE:
+				return "%s: cell %s is not a wall '#' or a message block 'N'" % [where, cell]
+			var style: Variant = (entry as Dictionary).get("style", "paper")
+			if not SimTypes.MESSAGE_STYLES.has(style):
+				return "%s: style must be one of %s" % [where, SimTypes.MESSAGE_STYLES]
 			state.messages[state.index(cell)] = id
+			state.message_styles[id] = style
 
 	if data.has("chambers"):
 		if not (data["chambers"] is Array):

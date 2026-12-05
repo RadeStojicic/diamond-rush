@@ -1,10 +1,11 @@
 extends Control
-## Credits: text scrolls up; Enter, Esc or a click (or the end of the scroll) emits `finished`.
+## Credits over the title picture (0.7 dark overlay): the lines scroll up at 40 px/s; Enter, Esc
+## or a click (or the end of the scroll) emits `finished`. Content: credits_body in texts.json.
 ## Owner: Developer B.
 
 signal finished
 
-const SPEED := 60.0   # px/s
+const SPEED := 40.0   # px/s
 
 var _scroll: VBoxContainer
 var _done := false
@@ -13,22 +14,26 @@ var _done := false
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP   # clicks come to _gui_input
-	var bg := UiKit.backdrop(Color.BLACK)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
+	add_child(UiKit.title_backdrop(0.7))
 
 	_scroll = VBoxContainer.new()
 	_scroll.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_scroll.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_scroll.add_theme_constant_override("separation", 24)
 	add_child(_scroll)
-	var title := UiKit.label(Texts.t("credits_title"), 64)
-	title.add_theme_color_override("font_color", UiKit.ACCENT)
-	_scroll.add_child(title)
-	_scroll.add_child(UiKit.label(Texts.t("credits_body"), 26))
+	var logo := TextureRect.new()
+	logo.texture = UiKit.menu_art("logo_lost_fragment_small.png")
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if logo.texture != null:
+		_scroll.add_child(logo)
+	else:
+		var title := UiKit.menu_label(Texts.t("credits_title"), 48, UiKit.ACCENT)
+		_scroll.add_child(title)
+	_scroll.add_child(UiKit.menu_label(Texts.t("credits_body"), 20))
 	_scroll.position.y = get_viewport_rect().size.y
 
-	var hint := UiKit.label(Texts.t("credits_hint"), 16)
+	var hint := UiKit.menu_label(Texts.t("credits_hint"), 14)
 	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN

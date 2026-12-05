@@ -16,8 +16,11 @@ extends RefCounted
 ## - The big diamond blocks until every diamond is collected; finishing a step on it ends the
 ##   game (final_diamond_touched) and the hero takes no more input.
 ## - Boulders can be pushed left/right after a short charge (see _push_attempt).
-## - Walking into a closed chest opens it (chest_opened): a gold chest gives GOLD_CHEST_DIAMONDS,
-##   a blue chest the room's main diamond. Chests stay solid, open or not.
+## - The hero can walk onto a chest (not one still hidden in the wall); finishing the step on a
+##   closed chest opens it (chest_opened): a gold chest gives GOLD_CHEST_DIAMONDS, a blue chest the
+##   room's main diamond. The chest stays in its cell, solid for everything except the hero.
+## - Message blocks ('N') can be walked onto; boulders rest on them (and on chests), never on the
+##   hero standing there.
 ## - Walking into a secret wall opens the whole connected passage (secret_found).
 ## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
 ##   the hero takes no input until it is done.
@@ -49,6 +52,8 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		if hero.progress > 0:
 			return
 		var under := state.object_at(hero.cell)
+		if under != null and is_chest(under.kind):
+			open_chest(state, under, events)  # standing on it opens it (no-op once open)
 		if under != null and under.kind == SimTypes.Kind.BIG_DIAMOND and not state.completed:
 			# Reached the big diamond: the game's end (room 3 has no exit). No more input.
 			state.completed = true
@@ -83,10 +88,6 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	var target := state.object_at(to)
 	if target != null and target.kind == SimTypes.Kind.BOULDER:
 		_push_attempt(state, target, want, events)
-		return
-	if target != null and is_chest(target.kind):
-		hero.push_charge = C.PUSH_CHARGE_TICKS
-		open_chest(state, target, events)
 		return
 	hero.push_charge = C.PUSH_CHARGE_TICKS
 	if can_enter(state, to):
@@ -123,8 +124,9 @@ static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, ev
 	hero.pushing = true
 
 
-## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object
-## except a diamond (which is collected) or the big diamond once every diamond is collected.
+## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object except a
+## diamond (which is collected), a chest that is not hidden, or the big diamond once every diamond
+## is collected. Message blocks are fine.
 static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
@@ -136,7 +138,15 @@ static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	var obj := state.object_at(cell)
 	if obj == null or obj.kind == SimTypes.Kind.DIAMOND:
 		return true
+	if is_chest(obj.kind):
+		return not is_chest_hidden(obj)
 	return obj.kind == SimTypes.Kind.BIG_DIAMOND and state.diamonds_collected >= state.diamonds_total
+
+
+## The hero stands on something that holds objects up (a chest, a message block): a boulder above
+## rests on that, not on him (no holding, no crushing).
+static func stands_on_support(state: SimState) -> bool:
+	return state.get_terrain(state.hero.cell) != SimTypes.Terrain.NONE or state.object_at(state.hero.cell) != null
 
 
 ## Standing still under a resting boulder: count HOLD_TICKS (2 s), then the hero is crushed.
@@ -147,7 +157,7 @@ static func update_hold(state: SimState, events: Array[Dictionary]) -> void:
 		return
 	var above := state.object_at(hero.cell + SimTypes.UP)
 	var held := hero.progress == 0 and above != null \
-		and above.kind == SimTypes.Kind.BOULDER and above.progress == 0
+		and above.kind == SimTypes.Kind.BOULDER and above.progress == 0 and not stands_on_support(state)
 	if not held:
 		hero.hold_ticks = 0
 		return
