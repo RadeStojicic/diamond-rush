@@ -70,6 +70,7 @@ const REGISTRY: Dictionary = {
 var _default_frames: SpriteFrames
 var _frames_cache: Dictionary = {}    # skin_id -> SpriteFrames
 var _material_cache: Dictionary = {}  # skin_id -> ShaderMaterial
+var _recolor_cache: Dictionary = {}   # "picture|skin|circle" -> Texture2D
 var _view_of: Dictionary = {}         # "idle"/"climb" -> view whose pictures it holds now
 
 
@@ -124,6 +125,36 @@ func get_material_for(skin_id: String) -> Material:
 		mat.set_shader_parameter("tint", palette["tint"])
 		_material_cache[skin_id] = mat
 	return _material_cache[skin_id]
+
+
+## A hero picture in the current skin's colours, only inside the circle (`center`, `radius` in the
+## picture's pixels): the HUD portrait and the dialogue faces, whose stone ring keeps its colour. The
+## same hue shift and tint as palette_swap.gdshader, done once per picture and skin.
+func recolor(picture: Texture2D, center: Vector2, radius: float) -> Texture2D:
+	var skin := current_skin()
+	var palette: Variant = REGISTRY.get(skin, {}).get("palette")
+	if picture == null or palette == null:
+		return picture
+	var key := "%d|%s|%s|%s" % [picture.get_instance_id(), skin, center, radius]
+	if _recolor_cache.has(key):
+		return _recolor_cache[key]
+	var img: Image = picture.get_image().duplicate()   # get_image can share the texture's own copy
+	img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var shift: float = palette["hue_shift"]
+	var tint: Color = palette["tint"]
+	for y in img.get_height():
+		for x in img.get_width():
+			if Vector2(x + 0.5, y + 0.5).distance_to(center) > radius:
+				continue
+			var c := img.get_pixel(x, y)
+			if c.a <= 0.0:
+				continue
+			var shifted := Color.from_hsv(fposmod(c.h + shift, 1.0), c.s, c.v, c.a)
+			img.set_pixel(x, y, Color(shifted.r * tint.r, shifted.g * tint.g, shifted.b * tint.b, c.a * tint.a))
+	var tex := ImageTexture.create_from_image(img)
+	_recolor_cache[key] = tex
+	return tex
 
 
 ## Selects a skin the player owns. Returns false if unknown or not owned.

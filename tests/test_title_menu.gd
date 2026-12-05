@@ -21,7 +21,9 @@ func test_the_column_and_the_two_plaques() -> void:
 	assert_eq(login.position.y, banner.position.y, "on the PLAYING AS line")
 	assert_eq(login.size, banner.size, "same size as the plaque")
 	assert_true(absf(banner.position.x - (1280.0 - login.position.x - login.size.x)) < 1.0, "mirrored margins")
-	assert_eq(login.caption, Texts.t("menu_login"), "LOG IN text drawn in code")
+	# LOG OUT when the save running the tests is logged in
+	var expected := Texts.t("menu_logout") if SaveData.is_logged_in() else Texts.t("menu_login")
+	assert_eq(login.caption, expected, "LOG IN / LOG OUT text drawn in code")
 	assert_eq(login.text, "", "no plain button text under the carving")
 	_free(t)
 

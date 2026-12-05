@@ -57,6 +57,7 @@ var level: Node = null:  # LevelController (LevelAPI, contract 7.4); set by main
 var _top: Control
 var _bar: TextureRect   # bar.png; its painted fragment crystal is recoloured per room
 var _portrait: TextureRect
+var _portrait_art: Texture2D   # portrait.png as drawn; the portrait shows it in the hero's skin
 var _hearts: Array[TextureRect] = []
 var _hearts_empty: Array[TextureRect] = []
 var _fragment_icon: TextureRect
@@ -112,6 +113,7 @@ func _ready() -> void:
 	add_child(_tablet)
 
 	EventBus.room_loaded.connect(_on_room_loaded)
+	EventBus.skin_changed.connect(_show_skin.unbind(1))
 	EventBus.message_shown.connect(func(id: String) -> void: show_message(Texts.t(id), &"note", "msg_" + id))
 	# stepping off a message block closes its text soon (MESSAGE_LINGER s)
 	EventBus.message_left.connect(func(id: String) -> void: _tablet.dismiss("msg_" + id, MESSAGE_LINGER))
@@ -132,6 +134,12 @@ func _process(delta: float) -> void:
 	_animate_gems()
 	_animate_key()
 	_animate_fragments()
+
+
+## The portrait in the selected skin's colours (inside its ring), like the hero in the room.
+func _show_skin() -> void:
+	if _portrait != null:
+		_portrait.texture = Skins.recolor(_portrait_art, PortraitFaces.FRAME_CENTER, PortraitFaces.FRAME_INNER)
 
 
 ## While the welcome / controls window is open (main_flow.gd): the restart and pause buttons and the
@@ -368,6 +376,8 @@ func _build_bar() -> void:
 	_bar = _art("bar", Vector2.ZERO)
 	_top.add_child(_bar)
 	_portrait = _art("portrait", PORTRAIT_POS)
+	_portrait_art = _portrait.texture
+	_show_skin()
 	_top.add_child(_portrait)
 	for i in HEART_POS.size():
 		var empty := _art("heart_empty_%d" % (i + 1), HEART_POS[i])
