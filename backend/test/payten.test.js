@@ -65,7 +65,13 @@ test("buildSessionParams has all SESSIONTOKEN fields and no credentials", () => 
   assert.equal(p.CURRENCY, "RSD");
   assert.equal(p.RETURNURL, "http://localhost:3000/api/payment/return");
   assert.equal(p.CUSTOMER, "p1");
+  assert.equal(p.LANGUAGE, "en", "the payment page in English by default");
   assert.ok(!("MERCHANTPASSWORD" in p));
+});
+
+test("PAYTEN_LANGUAGE picks the payment page language", () => {
+  assert.equal(buildSessionParams(order, loadConfig({ ...baseEnv, PAYTEN_LANGUAGE: "SR" })).LANGUAGE, "sr");
+  assert.throws(() => loadConfig({ ...baseEnv, PAYTEN_LANGUAGE: "english" }), /PAYTEN_LANGUAGE/);
 });
 
 test("paytenCall posts form body with credentials and never logs the password", async () => {
@@ -86,7 +92,7 @@ test("paytenCall posts form body with credentials and never logs the password", 
 
 test("createSession returns payment URL on success", async () => {
   const r = await createSession(order, loadConfig(baseEnv), fakeFetch({ responseCode: "00", sessionToken: "TOK123" }));
-  assert.equal(r.paymentUrl, "https://example.test/pay3d/TOK123");
+  assert.equal(r.paymentUrl, "https://example.test/pay3d/TOK123?lang=en", "opens in English");
 });
 
 test("createSession throws PaytenError with response on failure", async () => {
