@@ -31,6 +31,7 @@ var _pause: Control = null
 var _shop: Control = null
 var _complete: Control = null # "room complete" panel
 var _busy := false            # a transition is running: ignore input and signals that start another
+var _sounds: LevelSounds = null   # the game's sounds and music (scripts/fx/level_sounds.gd)
 
 
 ## The intro film plays when the game starts (scripts that test the menu turn it off first).
@@ -44,6 +45,9 @@ func _ready() -> void:
 	GameSettings.load_and_apply()
 	EventBus.room_completed.connect(_on_room_completed)
 	EventBus.final_diamond_touched.connect(_on_final_diamond_touched)
+	_sounds = LevelSounds.new()
+	add_child(_sounds)
+	_sounds.attach(level)
 	if play_intro:
 		_show_intro()   # the intro film when the game starts, then the title
 	else:
@@ -58,6 +62,7 @@ func has_level() -> bool:
 
 func _show_title() -> void:
 	state = State.TITLE
+	_sounds.active = false   # room1 runs silently behind the menu
 	_close_room_complete()
 	_set_paused(false)
 	_hud.hide()
@@ -82,6 +87,7 @@ func _on_new_game() -> void:
 ## The intro film (assets/story/videos/start) when the game starts; then the title screen.
 func _show_intro() -> void:
 	state = State.INTRO
+	_sounds.active = false
 	_hud.hide()
 	Audio.stop_music(0.5)
 	var film := Film.create(Film.INTRO, Film.INTRO_CUT_END)   # without its last 5 seconds
@@ -116,6 +122,7 @@ func _on_continue() -> void:
 
 func _enter_room(id: String) -> void:
 	state = State.ROOM
+	_sounds.active = true   # before loading: the room's music starts with it
 	_close_room_complete()
 	_load_room(id, true)
 	_hud.show()
@@ -199,6 +206,7 @@ func _on_final_diamond_touched() -> void:
 
 func _show_ending() -> void:
 	state = State.ENDING
+	_sounds.active = false
 	SaveData.clear_progress()   # the game is finished: CONTINUE is off again
 	_hud.hide()
 	_set_input(false)
