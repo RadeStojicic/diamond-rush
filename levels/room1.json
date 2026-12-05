@@ -10,6 +10,10 @@
     { "x": 16, "y": 9, "id": "r1_msg_stuck", "style": "sign" },
     { "x": 14, "y": 3, "id": "r1_msg_hero", "style": "paper" }
   ],
+  "checkpoints": [
+    { "x": 24, "y": 16 },
+    { "x": 2, "y": 8 }
+  ],
   "chambers": [
     { "x": 14, "y": 11, "size": 7, "plate": { "x": 22, "y": 16 } }
   ],

@@ -25,6 +25,8 @@ signal escape_finished()
 ## With use_builtin_dialog the level shows them itself (placeholder panel).
 signal dialog_requested(lines: PackedStringArray)
 ## Room 2 (ice) signals for Developer B's sounds and effects, level-local like the ones above.
+## The hero reached a checkpoint (it is now the one he starts at after losing every heart).
+signal checkpoint_reached(cell: Vector2i)
 signal thin_ice_cracked(cell: Vector2i)
 signal thin_ice_broken(cell: Vector2i)
 signal icicle_shaking(cell: Vector2i)
@@ -94,6 +96,13 @@ var last_error := ""
 
 var _initial: SimState = null
 var _undo_stack: Array[SimState] = []
+## The room as it was when the hero reached the current checkpoint (null = none yet this room).
+var _checkpoint_state: SimState = null
+## Game over card (_show_try_again): under the HUD's layer 5.
+const TRY_AGAIN_LAYER := 4
+const TRY_AGAIN_HOLD := 1.1
+const TRY_AGAIN_SHADE := Color(0.08, 0.0, 0.0, 0.6)
+const TRY_AGAIN_GOLD := Color("#F2D27A")
 var _input_enabled := true
 var _anim_locked := false
 ## Debug camera fly mode (F2): the hero gets no input while the camera flies.
@@ -154,6 +163,8 @@ func _process(delta: float) -> void:
 	_gate_hint_cooldown = maxf(_gate_hint_cooldown - delta, 0.0)
 	if not is_dialog_open():
 		_advance(delta)
+	else:
+		_finish_hero_step(delta)
 	_update_message_bubble()
 	_update_escape_rumble()
 	_world.animation_locked = _anim_locked
@@ -237,6 +248,7 @@ func load_room(p_room_id: String) -> void:
 	_initial = result.state
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
+	_checkpoint_state = null
 	_reset_timing()
 	_world.rebuild(state)
 	_camera.level_size = _world.level_size()
@@ -330,6 +342,7 @@ func restart_room() -> void:
 	_end_thaw()
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
+	_checkpoint_state = null  # R starts the whole room again
 	_reset_timing()
 	_world.draw(state, 0.0)
 	_snap_camera()
@@ -410,6 +423,23 @@ func _notification(what: int) -> void:
 
 static func _level_file_exists(id: String) -> bool:
 	return FileAccess.file_exists(LevelLoader.LEVELS_DIR.path_join(id + ".txt"))
+
+## While a dialog holds the level the sim waits, but a hero caught mid-step (the door slams as he
+## walks through) still slides to the end of his step at walking speed and then stands idle,
+## instead of running on the spot. Nothing else moves; no input is taken.
+func _finish_hero_step(delta: float) -> void:
+	var hero := state.hero
+	if hero.progress <= 0:
+		_tick_acc = 0.0
+		return
+	_tick_acc += delta
+	while _tick_acc >= Consts.TICK and hero.progress > 0:
+		_tick_acc -= Consts.TICK
+		hero.progress -= 1
+	if hero.progress <= 0:
+		_tick_acc = 0.0
+		hero.buffered = Vector2i.ZERO
+
 
 func _advance(delta: float) -> void:
 	if state.hero_dead:
@@ -538,12 +568,23 @@ func _reset_timing() -> void:
 	_input.clear()
 
 
-## Squashed by a boulder: every heart is gone, so game over and the room starts again from the
-## state it was loaded in, with full hearts.
+## Squashed by a boulder: every heart is gone, so game over (see _start_again).
 func _restart_after_crush() -> void:
+	_start_again()
+
+
+## Game over (every heart gone): back to the last checkpoint the hero reached, or to the start of
+## the room if he has reached none, with full hearts.
+func _start_again() -> void:
 	game_over.emit()
-	_world.show_banner("Try again", 1.5)
-	restart_room()
+	_show_try_again(_checkpoint_state != null)
+	if _checkpoint_state != null:
+		_undo_stack.clear()
+		_restore(_checkpoint_state.duplicate_deep())
+		_snap_camera()
+		EventBus.rewound.emit(state.hero.cell)
+	else:
+		restart_room()
 	lives = SimTypes.LIVES
 	lives_changed.emit(lives)
 
@@ -552,10 +593,7 @@ func _restart_after_crush() -> void:
 ## start if there are fewer). No lives, no game over (Plan A section 7).
 func _rewind_after_death() -> void:
 	if lives <= 0:
-		# Out of lives: start the room again from its file (guide section 4).
-		game_over.emit()
-		_world.show_banner("Try again", 1.5)
-		load_room(room_id)
+		_start_again()  # out of lives: the last checkpoint, or the start of the room
 		return
 	var target: SimState = null
 	for i in Consts.DEATH_REWIND_MOVES:
@@ -729,6 +767,65 @@ func _close_dialog() -> void:
 		_dialog_layer.visible = false
 
 
+## Game over card: the screen darkens, TRY AGAIN punches in with where the hero starts again
+## under it, then everything fades. Screen space, under the HUD (layer 5) so the hearts refilling
+## stay visible. Texts come from data/texts.json when B adds the ids, else English.
+func _show_try_again(at_checkpoint: bool) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = TRY_AGAIN_LAYER
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = TRY_AGAIN_SHADE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	# the column fills the screen and centres its lines itself (no position maths)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override(&"separation", 6)
+	root.add_child(box)
+	var title := _card_label(_game_text("try_again", "TRY AGAIN"), 64, TRY_AGAIN_GOLD, 10)
+	box.add_child(title)
+	var sub_id := "try_again_checkpoint" if at_checkpoint else "try_again_start"
+	var sub_text := "Back to the last checkpoint" if at_checkpoint else "Back to the start of the room"
+	box.add_child(_card_label(_game_text(sub_id, sub_text), 22, Color(0.92, 0.9, 0.84), 6))
+	title.resized.connect(func() -> void: title.pivot_offset = title.size / 2.0)  # punch from its centre
+	root.modulate.a = 0.0
+	title.scale = Vector2.ONE * 1.5
+	var tween := root.create_tween()
+	tween.tween_property(root, "modulate:a", 1.0, 0.15)
+	tween.parallel().tween_property(title, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(TRY_AGAIN_HOLD)
+	tween.tween_property(root, "modulate:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
+	tween.tween_callback(layer.queue_free)
+
+
+static func _card_label(text: String, size: int, color: Color, outline: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_override(&"font", UiKit.pixel_font())
+	label.add_theme_font_size_override(&"font_size", size)
+	label.add_theme_color_override(&"font_color", color)
+	label.add_theme_color_override(&"font_outline_color", Color(0.08, 0.05, 0.02))
+	label.add_theme_constant_override(&"outline_size", outline)
+	label.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
+	label.add_theme_constant_override(&"shadow_offset_y", 4)
+	return label
+
+
+## A game-wide text from data/texts.json, or english while B has not added id yet.
+static func _game_text(id: String, english: String) -> String:
+	var text := Texts.t(id)
+	return english if text == id else text
+
+
 ## Placeholder dialog panel (Developer B replaces it with the real one).
 func _show_dialog_line() -> void:
 	if _dialog_layer == null:
@@ -854,13 +951,15 @@ func _emit(events: Array[Dictionary]) -> void:
 					_world.show_splash(state.hero.cell)
 				EventBus.hero_died.emit(e["cause"])
 			"hero_bitten":
-				# A snake/bat bite or an icicle costs a life but is not a death (no rewind); the snake or
-				# bat rests 2 s.
+				# A snake/bat bite, an icicle or the water costs a life but is not a death (no rewind):
+				# the hero keeps moving; the snake or bat rests 2 s, the water waits 1.5 s.
 				# The last life: a real death (game over, the room starts again).
 				lives -= 1
 				lives_changed.emit(lives)
 				_camera.shake(4.0, 0.25)
 				_world.show_hero_hurt(SnakeRules.REST_TICKS * Consts.TICK)
+				if e.get("cause", "") == "water":
+					_world.show_splash(state.hero.cell)
 				if lives <= 0:
 					state.hero_dead = true
 					state.death_cause = e.get("cause", "snake")
@@ -927,6 +1026,10 @@ func _emit(events: Array[Dictionary]) -> void:
 				_rot_time = Consts.ROT_WARN_TIME
 				_camera.shake(ROT_SHAKE_PX, Consts.ROT_WARN_TIME)
 				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
+			"checkpoint_reached":
+				_checkpoint_state = state.duplicate_deep()
+				_world.show_checkpoint_reached(e["cell"])
+				checkpoint_reached.emit(e["cell"])
 			"thin_ice_cracked":
 				thin_ice_cracked.emit(e["cell"])
 			"thin_ice_broken":

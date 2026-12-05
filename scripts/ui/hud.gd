@@ -195,17 +195,19 @@ const DIALOG_FACES := {
 }
 
 
-## The level waits until dialog_finished(): one tablet message per line, with the speaker's face.
+## The level waits until dialog_finished(): one tablet message per line, with the speaker's face,
+## each waiting for Enter (ENTER prompt, "1/3" page count) so the player knows how to go on.
 func _on_dialog_requested(lines: PackedStringArray) -> void:
 	for i in lines.size():
 		var last := i == lines.size() - 1
 		var done := _finish_dialog if last else Callable()
+		var page := "%d/%d" % [i + 1, lines.size()] if lines.size() > 1 else ""
 		var face: StringName = DIALOG_FACES.get(lines[i], &"")
 		var text: String = level.get_text(lines[i]) if level != null and level.has_method("get_text") else Texts.t(lines[i])
 		if face != &"":
-			_tablet.show_line(text, face, done)
+			_tablet.show_line(text, face, done, true, page)
 		else:
-			_tablet.show_message(text, &"snake", "", done)
+			_tablet.show_message(text, &"snake", "", done, true, page)
 
 
 func _finish_dialog() -> void:

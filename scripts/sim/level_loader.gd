@@ -337,6 +337,11 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 		state.water_row = state.water_zone.end.y
 		state.water_ticks = int((water as Dictionary).get("ticks", state.water_ticks))
 
+	if data.has("checkpoints"):
+		var checkpoint_error := _read_checkpoints(state, data["checkpoints"], source + ": checkpoints")
+		if not checkpoint_error.is_empty():
+			return checkpoint_error
+
 	if data.has("escape"):
 		var escape_error := _read_ice_escape(state, data["escape"], source + ": escape")
 		if not escape_error.is_empty():
@@ -351,6 +356,28 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 
 ## Room 2: { "start": {x, y}, "ticks": 8, "chamber": {x, y, w, h} }. The path is every escape-ice
 ## cell 'Z', followed cell by cell from "start"; it must be one line without branches.
+## "checkpoints": [{ "x", "y" }, ...]: each on open floor (no wall, vines, ice, object or special floor).
+static func _read_checkpoints(state: SimState, list: Variant, where: String) -> String:
+	if not (list is Array):
+		return "%s: must be a list" % where
+	for i in (list as Array).size():
+		if not (list[i] is Dictionary):
+			return "%s[%d]: must be { x, y }" % [where, i]
+		var cell_or_error: Variant = _read_cell(list[i], "%s[%d]" % [where, i])
+		if cell_or_error is String:
+			return cell_or_error
+		var cell: Vector2i = cell_or_error
+		if not state.in_bounds(cell):
+			return "%s[%d]: %s is outside the level" % [where, i, cell]
+		if state.get_terrain(cell) != SimTypes.Terrain.NONE or state.get_floor(cell) != SimTypes.Floor.NONE \
+				or state.object_at(cell) != null:
+			return "%s[%d]: %s is not open floor" % [where, i, cell]
+		if state.checkpoints.has(cell):
+			return "%s[%d]: %s twice" % [where, i, cell]
+		state.checkpoints.append(cell)
+	return ""
+
+
 static func _read_ice_escape(state: SimState, escape: Variant, where: String) -> String:
 	if not (escape is Dictionary):
 		return "%s: must be an object" % where

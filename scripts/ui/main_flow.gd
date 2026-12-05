@@ -1,7 +1,7 @@
 extends Node
 ## Root of the game (main.tscn): the game-flow state machine. Owner: Developer B.
 ##   TITLE (title, main menu) -> ROOM (room1 .. room3, "room complete" panel between rooms)
-##   -> ENDING -> CREDITS -> TITLE
+##   -> ENDING -> TITLE (the CREDITS roll is switched off for now; _show_credits still works)
 ## NEW GAME starts room1 (the story intro scene comes later); CONTINUE starts the saved room.
 ## Both play the level's camera fly-over. The run is saved when a room starts and is completed.
 ## The level is Developer A's level.tscn, used only through the LevelAPI (contract 7.4).
@@ -176,7 +176,7 @@ func _show_ending() -> void:
 	_set_input(false)
 	Audio.play_music(&"ending")
 	var ending := ENDING_SCENE.instantiate()
-	ending.finished.connect(func() -> void: _with_fade(_show_credits))
+	ending.finished.connect(func() -> void: _with_fade(_show_title))  # no credits roll for now (_show_credits kept)
 	_set_screen(ending)
 
 
