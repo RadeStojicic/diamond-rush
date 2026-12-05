@@ -129,6 +129,11 @@ const TRY_AGAIN_LAYER := 4
 const TRY_AGAIN_HOLD := 1.1
 const TRY_AGAIN_SHADE := Color(0.08, 0.0, 0.0, 0.6)
 const TRY_AGAIN_GOLD := Color("#F2D27A")
+## The checkpoint card: its top edge (px from the top of the screen, under B's HUD bar and room title) and how long
+## it stays before fading.
+const CHECKPOINT_CARD_TOP := 158.0
+const CHECKPOINT_CARD_HOLD := 1.0
+var _checkpoint_card: CanvasLayer = null
 var _input_enabled := true
 var _anim_locked := false
 ## Debug camera fly mode (F2): the hero gets no input while the camera flies.
@@ -863,6 +868,40 @@ func _show_try_again(at_checkpoint: bool) -> void:
 	tween.tween_callback(layer.queue_free)
 
 
+## "CHECKPOINT" card: the try-again card's gold title punching in at the top of the screen, with
+## what it means under it, then it fades. No shade and no input lock: he keeps walking.
+func _show_checkpoint_card() -> void:
+	if is_instance_valid(_checkpoint_card):
+		_checkpoint_card.queue_free()
+	var layer := CanvasLayer.new()
+	layer.layer = TRY_AGAIN_LAYER
+	add_child(layer)
+	_checkpoint_card = layer
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	box.offset_top = CHECKPOINT_CARD_TOP
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override(&"separation", 2)
+	layer.add_child(box)
+	var title := _card_label(_game_text("checkpoint_title", "CHECKPOINT"), 40, TRY_AGAIN_GOLD, 8)
+	box.add_child(title)
+	box.add_child(_card_label(_game_text("checkpoint_sub", "You start here if you lose every heart"), 18, Color(0.92, 0.9, 0.84), 5))
+	title.resized.connect(func() -> void: title.pivot_offset = title.size / 2.0)  # punch from its centre
+	box.modulate.a = 0.0
+	title.scale = Vector2.ONE * 1.5
+	var tween := box.create_tween()
+	tween.tween_property(box, "modulate:a", 1.0, 0.15)
+	tween.parallel().tween_property(title, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(CHECKPOINT_CARD_HOLD)
+	tween.tween_property(box, "modulate:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
+	tween.tween_callback(layer.queue_free)
+
+
+## The checkpoint card is showing (tests).
+func is_checkpoint_card_shown() -> bool:
+	return is_instance_valid(_checkpoint_card)
+
+
 static func _card_label(text: String, size: int, color: Color, outline: int) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -1089,7 +1128,12 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
 			"checkpoint_reached":
 				_checkpoint_state = state.duplicate_deep()
+				# reached as he steps onto it: he starts again standing on it, not mid-step
+				_checkpoint_state.hero.progress = 0
+				_checkpoint_state.hero.pushing = false
+				_checkpoint_state.hero.buffered = Vector2i.ZERO
 				_world.show_checkpoint_reached(e["cell"])
+				_show_checkpoint_card()
 				checkpoint_reached.emit(e["cell"])
 			"thin_ice_cracked":
 				thin_ice_cracked.emit(e["cell"])

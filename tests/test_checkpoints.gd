@@ -32,6 +32,38 @@ func test_stepping_on_a_checkpoint_makes_it_current() -> void:
 	assert_true(not _types(events).has("checkpoint_reached"), "standing on it: no repeat")
 
 
+func test_walking_straight_over_a_checkpoint_counts() -> void:
+	var s := _parse("########
+#P-C---#
+########")
+	var events: Array[Dictionary] = []
+	var passed_at := -1
+	for i in 4 * Consts.STEP_TICKS:  # key held the whole time: he never stops on (3,1)
+		events.append_array(Sim.tick(s, SimInput.new(Vector2i.RIGHT)))
+		if s.hero.cell == Vector2i(3, 1):
+			assert_true(s.hero.progress > 0 or passed_at < 0, "never standing still on it")
+		elif s.hero.cell.x > 3:
+			passed_at = i
+	assert_true(s.hero.cell.x >= 5, "walked on past it, now at %s" % s.hero.cell)
+	assert_true(events.has({ "type": "checkpoint_reached", "cell": Vector2i(3, 1), "index": 0 }), "reached anyway")
+	assert_eq(s.checkpoint, 0, "current")
+	assert_eq(_types(events).count("checkpoint_reached"), 1, "once")
+
+
+func test_passing_a_checkpoint_shows_the_card_and_saves_him_standing_on_it() -> void:
+	var level := _make_level("room2")
+	level.state.hero.cell = Vector2i(10, 22)
+	for i in 3 * Consts.STEP_TICKS:  # key held over (12,22)
+		level.run_tick(SimInput.new(Vector2i.RIGHT))
+	assert_eq(level.state.checkpoint, 0, "checkpoint (12,22) reached on the way")
+	assert_true(level.is_checkpoint_card_shown(), "CHECKPOINT card on screen")
+	level.lives = 1
+	level._start_again()
+	assert_eq(level.state.hero.cell, Vector2i(12, 22), "back on the checkpoint")
+	assert_eq(level.state.hero.progress, 0, "standing, not mid-step")
+	_free_level(level)
+
+
 func test_losing_every_heart_starts_again_at_the_checkpoint() -> void:
 	var level := _make_level("room2")
 	var s := level.state
