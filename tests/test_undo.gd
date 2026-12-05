@@ -131,11 +131,12 @@ func test_crushed_death_restarts_the_room() -> void:
 	assert_eq(level.get_hero_cell(), Vector2i(7, 2), "under the boulder")
 	_hold(level, Vector2i.ZERO, Consts.HOLD_TICKS + 2)
 	assert_true(level.state.hero_dead, "crushed after holding")
+	assert_eq(level.lives, 0, "a boulder takes every heart")
 	level._process(Consts.DEATH_FX_TIME + 0.01)
 	assert_true(not level.state.hero_dead, "alive")
 	assert_eq(level.get_hero_cell(), start, "back at the start of the room")
 	assert_eq(level.get_undo_depth(), 0, "a fresh room")
-	assert_eq(level.lives, SimTypes.LIVES - 1, "one life lost")
+	assert_eq(level.lives, SimTypes.LIVES, "every heart lost, then full again at the start")
 	_free(level)
 
 

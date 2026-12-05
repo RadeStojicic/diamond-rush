@@ -17,6 +17,7 @@ One picture per frame, numbered from 0 (or 1). A `hero_` prefix is fine too
 | `hold` | `hold_0.png`, … | holding a boulder above his head |
 | `win` | `win_0.png`, … | celebrating at the end (plays once) |
 | `die` | `die_0.png`, … (or `hold_death_…`) | crushed by the boulder (plays once, last frame stays) |
+| `lift` | `lift_1.png`, … (from `hero_lifting_gem.gif`) | lifts a chest reward over his head (plays once, arms stay up) |
 
 Push frames are moved a quarter tile forward in the game (`FORWARD_SHIFT` in `skins.gd`), so the
 hands touch the boulder; draw them like the walk frames.
