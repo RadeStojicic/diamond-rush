@@ -34,13 +34,23 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 ## once and then slides, so cells alone would bite up to two cells early): on the same row, its
 ## head has reached the hero's cell (at most one cell ahead of it), or the two overlap.
 static func bites(state: SimState, snake: SimObject) -> bool:
+	return touches(state, snake, C.SNAKE_STEP_TICKS)
+
+
+## The touch test of bites() for any enemy patrolling along `enemy.dir` (snakes sideways, ice
+## bats up and down), one cell per `step_ticks`: in line with the hero (less than half a cell
+## across), and its front has reached the hero's cell or the two overlap.
+static func touches(state: SimState, enemy: SimObject, step_ticks: int) -> bool:
 	var hero := state.hero
 	var h := Vector2(hero.cell) - Vector2(hero.dir) * (float(hero.progress) / C.STEP_TICKS)
-	var s := Vector2(snake.cell) - Vector2(snake.dir) * (float(snake.progress) / C.SNAKE_STEP_TICKS)
-	if absf(h.y - s.y) >= 0.5:
+	var e := Vector2(enemy.cell) - Vector2(enemy.dir) * (float(enemy.progress) / step_ticks)
+	var axis := Vector2(enemy.dir.abs()) if enemy.dir != Vector2i.ZERO else Vector2.RIGHT
+	var across := Vector2(axis.y, axis.x)
+	if absf((h - e).dot(across)) >= 0.5:
 		return false
-	var ahead := (h.x - s.x) * snake.dir.x  # how far the hero is in front of the snake's head
-	return absf(h.x - s.x) < 0.5 or (ahead >= 0.0 and ahead <= 1.0 + BITE_EPSILON)
+	var along := (h - e).dot(axis)
+	var ahead := (h - e).dot(Vector2(enemy.dir))  # how far the hero is in front of it
+	return absf(along) < 0.5 or (ahead >= 0.0 and ahead <= 1.0 + BITE_EPSILON)
 
 
 ## Cells a snake can walk into (the hero's cell counts as open: walking into the hero bites).

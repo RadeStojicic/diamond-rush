@@ -21,12 +21,17 @@ extends RefCounted
 ##   room's main diamond. The chest stays in its cell, solid for everything except the hero.
 ## - Message blocks ('N') can be walked onto; boulders rest on them (and on chests), never on the
 ##   hero standing there.
+## - Room 2: thin ice is a solid block. The first touch cracks it; pressing into it for
+##   ICE_BREAK_TICKS in a row shatters it (thin_ice_broken) and the hero walks into the open cell.
+##   The escape path can be walked onto; holes and the frozen old hero block him.
 ## - Walking into a secret wall opens the whole connected passage (secret_found).
 ## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
 ##   the hero takes no input until it is done.
 
 ## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
 const C := preload("res://scripts/autoload/consts.gd")
+## Pressing into thin ice this long (0.2 s) shatters it.
+const ICE_BREAK_TICKS := 4
 
 
 static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) -> void:
@@ -77,6 +82,7 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	hero.buffered = Vector2i.ZERO
 	if want == Vector2i.ZERO:
 		hero.push_charge = C.PUSH_CHARGE_TICKS  # an idle tick restores the wait
+		hero.break_charge = 0
 		return
 
 	if want != hero.facing:
@@ -90,6 +96,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		_push_attempt(state, target, want, events)
 		return
 	hero.push_charge = C.PUSH_CHARGE_TICKS
+	if target == null and is_thin_ice(state, to) and not _break_attempt(state, to, events):
+		return
+	hero.break_charge = 0
 	if can_enter(state, to):
 		_start_step(state, to, want, events)
 	elif state.in_bounds(to) and state.get_floor(to) == SimTypes.Floor.EXIT and not state.exit_open and target == null:
@@ -131,7 +140,8 @@ static func can_enter(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	if terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR:
+	if terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR \
+			or terrain == SimTypes.Terrain.FROZEN or terrain == SimTypes.Terrain.ICE_HOLE or is_thin_ice(state, cell):
 		return false
 	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
 		return false
@@ -144,9 +154,42 @@ static func can_enter(state: SimState, cell: Vector2i) -> bool:
 
 
 ## The hero stands on something that holds objects up (a chest, a message block): a boulder above
-## rests on that, not on him (no holding, no crushing).
+## rests on that, not on him (no holding, no crushing). Thin ice under him is no such support.
 static func stands_on_support(state: SimState) -> bool:
-	return state.get_terrain(state.hero.cell) != SimTypes.Terrain.NONE or state.object_at(state.hero.cell) != null
+	var terrain := state.get_terrain(state.hero.cell)
+	return (terrain != SimTypes.Terrain.NONE and not is_ice_floor(terrain)) or state.object_at(state.hero.cell) != null
+
+
+## Ice the hero walks on (room 2 escape path): holds objects up, but not over the hero.
+static func is_ice_floor(terrain: SimTypes.Terrain) -> bool:
+	return terrain == SimTypes.Terrain.ESCAPE_ICE
+
+
+## An unbroken thin-ice block (cracked or not).
+static func is_thin_ice(state: SimState, cell: Vector2i) -> bool:
+	if not state.in_bounds(cell):
+		return false
+	var terrain := state.get_terrain(cell)
+	return terrain == SimTypes.Terrain.THIN_ICE or terrain == SimTypes.Terrain.THIN_ICE_CRACKED
+
+
+## One tick of pressing into thin ice: the first touch cracks it, ICE_BREAK_TICKS in a row shatter
+## it. Returns true when it broke this tick (the hero then walks in).
+static func _break_attempt(state: SimState, cell: Vector2i, events: Array[Dictionary]) -> bool:
+	var hero := state.hero
+	if hero.break_cell != cell:
+		hero.break_cell = cell
+		hero.break_charge = 0
+	if state.get_terrain(cell) == SimTypes.Terrain.THIN_ICE:
+		state.set_terrain(cell, SimTypes.Terrain.THIN_ICE_CRACKED)
+		events.append({ "type": "thin_ice_cracked", "cell": cell })
+	hero.break_charge += 1
+	if hero.break_charge < ICE_BREAK_TICKS:
+		return false
+	hero.break_charge = 0
+	state.set_terrain(cell, SimTypes.Terrain.NONE)
+	events.append({ "type": "thin_ice_broken", "cell": cell })
+	return true
 
 
 ## Standing still under a resting boulder: count HOLD_TICKS (2 s), then the hero is crushed.

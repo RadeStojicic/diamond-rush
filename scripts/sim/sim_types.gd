@@ -5,7 +5,9 @@ extends RefCounted
 ## Kinds of things in the level. WALL and DIRT live in the terrain layer, the rest are SimObjects.
 ## The numeric value is what EventBus.object_landed(cell, kind) carries.
 ## New kinds are only ever appended (the numbers are part of the contract).
-enum Kind { EMPTY, WALL, DIRT, BOULDER, DIAMOND, SNAKE, ICE, BIG_DIAMOND, CHEST_GOLD, CHEST_BLUE }
+## ICICLE hangs in its cell without filling it (footprint 0: not in the grid, the hero and bats pass
+## under it) until it falls (IcicleRules). BAT: the ice-room enemy, flies up and down (BatRules).
+enum Kind { EMPTY, WALL, DIRT, BOULDER, DIAMOND, SNAKE, ICE, BIG_DIAMOND, CHEST_GOLD, CHEST_BLUE, ICICLE, BAT }
 
 ## Floor markings under the object layer.
 enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
@@ -17,7 +19,12 @@ enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
 ## solid until the friend snake opens it (Developer guide room 1).
 ## MESSAGE: a block with paper or a sign ('N'). The hero can stand on it (its text pops up every
 ## time); for boulders, diamonds and snakes it is solid like a wall.
-enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR, MESSAGE }
+## Room 2 (ice): THIN_ICE can be walked over once: it cracks under the hero (THIN_ICE_CRACKED) and
+## becomes an ICE_HOLE when he steps off. A hole blocks the hero and holds fragments up; a boulder or
+## icicle falling into it fills it (floor again). Unbroken thin ice holds objects up like a floor.
+## ESCAPE_ICE: the cracked path the escape front breaks after the red diamond (walkable until then).
+## FROZEN: the old hero in an ice block, solid for everything.
+enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR, MESSAGE, THIN_ICE, THIN_ICE_CRACKED, ICE_HOLE, ESCAPE_ICE, FROZEN }
 
 const UP := Vector2i(0, -1)
 const DOWN := Vector2i(0, 1)
@@ -36,6 +43,8 @@ const ROLL_WOBBLE_TICKS := 4
 
 ## Direction a snake starts patrolling in (and after a chamber rotation).
 const SNAKE_START_DIR := Vector2i(-1, 0)
+## Ice bats fly up and down, starting downwards.
+const BAT_START_DIR := Vector2i(0, 1)
 
 ## Side length of the ice block (always 2×2, contract 7.5).
 const ICE_SIZE := 2
@@ -74,4 +83,10 @@ const CHAR_DOOR := "Q"           # stone door
 ## Message block (Terrain.MESSAGE): its text id and look come from the level JSON.
 const CHAR_MESSAGE := "N"
 const MESSAGE_STYLES: Array[String] = ["paper", "sign"]
-const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQN"
+## Room 2 guide additions (levels/tools/convert_room2_map.py writes them).
+const CHAR_THIN_ICE := "T"
+const CHAR_ESCAPE_ICE := "Z"
+const CHAR_ICICLE := "V"
+const CHAR_BAT := "A"
+const CHAR_FROZEN := "U"
+const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQNTZVAU"

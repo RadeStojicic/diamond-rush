@@ -24,6 +24,13 @@ signal escape_finished()
 ## Story lines to show one after another; the sim waits until dialog_finished() is called.
 ## With use_builtin_dialog the level shows them itself (placeholder panel).
 signal dialog_requested(lines: PackedStringArray)
+## Room 2 (ice) signals for Developer B's sounds and effects, level-local like the ones above.
+signal thin_ice_cracked(cell: Vector2i)
+signal thin_ice_broken(cell: Vector2i)
+signal icicle_shaking(cell: Vector2i)
+signal icicle_shattered(cell: Vector2i)
+signal hole_filled(cell: Vector2i)
+signal bat_killed(cell: Vector2i)
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
@@ -726,6 +733,22 @@ func _emit(events: Array[Dictionary]) -> void:
 				_rot_time = Consts.ROT_WARN_TIME
 				_camera.shake(ROT_SHAKE_PX, Consts.ROT_WARN_TIME)
 				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
+			"thin_ice_cracked":
+				thin_ice_cracked.emit(e["cell"])
+			"thin_ice_broken":
+				_world.show_ice_shards(e["cell"])
+				thin_ice_broken.emit(e["cell"])
+			"icicle_shaking":
+				icicle_shaking.emit(e["cell"])
+			"icicle_shattered":
+				_world.show_ice_shards(e["cell"])
+				icicle_shattered.emit(e["cell"])
+			"hole_filled":
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+				hole_filled.emit(e["cell"])
+			"bat_killed":
+				_world.show_ice_shards(e["cell"])
+				bat_killed.emit(e["cell"])
 			_:
 				push_warning("unhandled sim event: %s" % e)
 

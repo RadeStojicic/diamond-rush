@@ -11,7 +11,8 @@ extends RefCounted
 ## - An object that is already falling and reaches the hero: a boulder crushes the hero,
 ##   a diamond is collected.
 ## - When a fall ends on something: object_landed.
-## - A falling boulder that reaches a snake kills it (snake_killed) and keeps falling.
+## - A falling boulder that reaches a snake kills it (snake_killed) and keeps falling; an ice bat too
+##   (bat_killed). A boulder above a hole in the ice drops in and fills it (hole_filled).
 ## - A falling boulder that lands on the 2×2 ice block shatters it (ice_broken) and keeps falling.
 ## - Rolling (Plan A 3.1): an object resting on a resting boulder/diamond rolls left first, then
 ##   right, after a short wobble. Never off walls, vines, snakes, ice or the hero.
@@ -81,6 +82,16 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 		# A falling boulder kills the snake and keeps falling (Plan A 5.1).
 		state.remove_object(under)
 		events.append({ "type": "snake_killed", "cell": below })
+	elif under != null and under.kind == SimTypes.Kind.BAT and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
+		BatRules.kill(state, under, events)  # same for an ice bat (room 2)
+
+	if obj.kind == SimTypes.Kind.BOULDER and state.in_bounds(below) and state.get_terrain(below) == SimTypes.Terrain.ICE_HOLE \
+			and state.object_id_at(below) == -1:
+		# A boulder drops into a hole in the ice and fills it: floor again, the boulder is gone.
+		state.set_terrain(below, SimTypes.Terrain.NONE)
+		state.remove_object(obj)
+		events.append({ "type": "hole_filled", "cell": below })
+		return
 
 	if is_open(state, below):
 		state.move_object(obj, below)

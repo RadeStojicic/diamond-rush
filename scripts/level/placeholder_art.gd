@@ -135,6 +135,19 @@ static func object_texture(kind: SimTypes.Kind) -> Texture2D:
 			_rhombus(img, Vector2(t, t), 46.0, BIG_DIAMOND_DARK)
 			_rhombus(img, Vector2(t, t), 39.0, BIG_DIAMOND)
 			_rhombus(img, Vector2(t * 0.8, t * 0.7), 9.0, Color(1, 1, 1, 0.7))
+		SimTypes.Kind.ICICLE:
+			img = _blank(t)
+			for i in 3:
+				var cx := 10 + i * 14
+				var length := 30 if i == 1 else 20
+				for y in length:
+					var half := int(5.0 * (1.0 - float(y) / length)) + 1
+					img.fill_rect(Rect2i(cx - half, y, half * 2, 1), ICE)
+		SimTypes.Kind.BAT:
+			img = _blank(t)
+			_ellipse(img, Vector2(t * 0.5, t * 0.5), Vector2(20.0, 7.0), Color(0.3, 0.45, 0.65))
+			_circle(img, Vector2(t * 0.5, t * 0.5), 7.0, Color(0.2, 0.3, 0.45))
+			_circle(img, Vector2(t * 0.58, t * 0.45), 2.0, Color.WHITE)
 		_:
 			img = _blank(t)
 			img.fill(Color.MAGENTA)

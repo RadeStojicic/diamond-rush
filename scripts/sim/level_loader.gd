@@ -116,6 +116,16 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.set_floor(cell, SimTypes.Floor.ROT_CCW)
 				SimTypes.CHAR_EXIT:
 					state.set_floor(cell, SimTypes.Floor.EXIT)
+				SimTypes.CHAR_THIN_ICE:
+					state.set_terrain(cell, SimTypes.Terrain.THIN_ICE)
+				SimTypes.CHAR_ESCAPE_ICE:
+					state.set_terrain(cell, SimTypes.Terrain.ESCAPE_ICE)
+				SimTypes.CHAR_FROZEN:
+					state.set_terrain(cell, SimTypes.Terrain.FROZEN)
+				SimTypes.CHAR_ICICLE:
+					state.add_object(SimTypes.Kind.ICICLE, cell, 0)  # hangs: not in the grid
+				SimTypes.CHAR_BAT:
+					state.add_object(SimTypes.Kind.BAT, cell).dir = SimTypes.BAT_START_DIR
 				SimTypes.CHAR_ICE:
 					# Cells already taken belong to a block that starts above or to the left.
 					if state.object_id_at(cell) == -1:
@@ -164,7 +174,8 @@ static func _passable(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	return terrain == SimTypes.Terrain.NONE or terrain == SimTypes.Terrain.DIRT or terrain == SimTypes.Terrain.MESSAGE
+	return terrain == SimTypes.Terrain.NONE or terrain == SimTypes.Terrain.DIRT or terrain == SimTypes.Terrain.MESSAGE \
+		or terrain == SimTypes.Terrain.THIN_ICE or terrain == SimTypes.Terrain.ESCAPE_ICE
 
 
 ## Cells reachable from `seeds` over passable cells, never entering cells set in `blocked`.
