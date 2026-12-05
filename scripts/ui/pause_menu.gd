@@ -1,10 +1,11 @@
 extends Control
-## Pause menu (Esc during a room): RESUME, RESTART ROOM, SETTINGS, MAIN MENU on the stone panel.
+## Pause menu (Esc during a room): RESUME, SETTINGS, MAIN MENU on the stone panel. Restarting the
+## room is the stone button next to pause in the HUD (and the R key), so it is not in this menu.
 ## Owner: Developer B. main_flow.gd pauses the tree and reacts to the signals; SETTINGS opens
 ## the settings panel on top of this menu.
 
 signal resume_pressed
-signal restart_pressed
+signal restart_pressed   # no button emits it any more (kept: main_flow still connects it)
 signal title_pressed
 
 var _buttons: Array = []
@@ -25,7 +26,7 @@ func _build() -> void:
 	var dim := UiKit.backdrop(Color(0, 0, 0, 0.6))
 	add_child(dim)
 	move_child(dim, 0)
-	var panel := UiKit.menu_panel(Vector2(440, 420))
+	var panel := UiKit.menu_panel(Vector2(440, 350))
 	add_child(panel)
 	move_child(panel, 1)
 
@@ -38,7 +39,6 @@ func _build() -> void:
 	var size := Vector2(320, 56)
 	_buttons = [
 		UiKit.menu_button(Texts.t("pause_resume"), resume_pressed.emit, size),
-		UiKit.menu_button(Texts.t("pause_restart"), restart_pressed.emit, size),
 		UiKit.menu_button(Texts.t("pause_settings"), open_settings, size),
 		UiKit.menu_button(Texts.t("pause_main_menu"), title_pressed.emit, size),
 	]

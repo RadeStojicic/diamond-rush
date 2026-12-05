@@ -17,6 +17,7 @@ const ENDING_SCENE: PackedScene = preload("res://scenes/ui/ending.tscn")
 const CREDITS_SCENE: PackedScene = preload("res://scenes/ui/credits.tscn")
 const LEVEL_FILE := "res://levels/%s.txt"
 const DEBUG_FINISH_KEY := KEY_F8
+const TUTORIAL_FLAG := "tutorial_seen"
 
 var state: State = State.TITLE
 var room_id := ""
@@ -30,6 +31,7 @@ var _screen: Control = null   # title / ending / credits, whichever is showing
 var _pause: Control = null
 var _shop: Control = null
 var _complete: Control = null # "room complete" panel
+var _tutorial: TutorialPopup = null   # the welcome / controls window on NEW GAME
 var _busy := false            # a transition is running: ignore input and signals that start another
 var _sounds: LevelSounds = null   # the game's sounds and music (scripts/fx/level_sounds.gd)
 
@@ -76,12 +78,36 @@ func _show_title() -> void:
 	_set_screen(title)
 
 
-## NEW GAME: forget the saved run and start room1.
+## NEW GAME: forget the saved run and start room1, then the welcome / controls window.
 func _on_new_game() -> void:
 	SaveData.clear_progress()
 	await _with_fade(func() -> void:
 		_set_screen(null)
 		_enter_room(Consts.ROOMS[0]))
+	if tutorial_due():
+		show_tutorial()
+
+
+## True right after NEW GAME has put the player in room1 with a run that hasn't seen the window.
+func tutorial_due() -> bool:
+	return state == State.ROOM and room_id == Consts.ROOMS[0] and _tutorial == null 			and not SaveData.get_flag(TUTORIAL_FLAG)
+
+
+## The welcome / controls window over room1: the game waits paused until it is closed, then the
+## run's save remembers it (NEW GAME clears that, CONTINUE / respawn / restart never show it).
+func show_tutorial() -> void:
+	if _tutorial != null:
+		return
+	_set_paused(true)
+	_tutorial = TutorialPopup.new()
+	_hud.set_tutorial_open(true)
+	_tutorial.closed.connect(func() -> void:
+		_tutorial = null
+		_hud.set_tutorial_open(false)
+		SaveData.set_flag(TUTORIAL_FLAG)
+		if state == State.ROOM and _pause == null:
+			_set_paused(false))
+	add_child(_tutorial)
 
 
 ## The intro film (assets/story/videos/start) when the game starts; then the title screen.
@@ -227,7 +253,7 @@ func _show_credits() -> void:
 # ---------------------------------------------------------------- pause and shop
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _busy:
+	if _busy or _tutorial != null:
 		return
 	if event.is_action_pressed(&"pause"):
 		if _shop != null:

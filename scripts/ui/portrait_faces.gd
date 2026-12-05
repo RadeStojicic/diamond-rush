@@ -27,8 +27,10 @@ static var _cache: Dictionary = {}
 
 ## The picture for `id`, or null when nothing can be made.
 static func face(id: StringName) -> Texture2D:
-	if _cache.has(id):
-		return _cache[id]
+	var hero := String(id).begins_with("hero_")
+	var key := "%s@%s" % [id, Skins.current_skin()] if hero else String(id)   # the hero wears the skin
+	if _cache.has(key):
+		return _cache[key]
 	var tex: Texture2D = null
 	var path := PORTRAIT_DIR + String(id) + ".png"
 	if ResourceLoader.exists(path):
@@ -37,7 +39,9 @@ static func face(id: StringName) -> Texture2D:
 		tex = _hero(String(id).trim_prefix("hero_"))
 	elif String(id).begins_with("old_hero"):
 		tex = _old_hero(mood(id) != "grey")
-	_cache[id] = tex
+	if hero:
+		tex = Skins.recolor(tex, FRAME_CENTER, FRAME_INNER)
+	_cache[key] = tex
 	return tex
 
 
@@ -50,7 +54,7 @@ static func mood(id: StringName) -> String:
 static func _image(path: String) -> Image:
 	if not ResourceLoader.exists(path):
 		return null
-	var img := (load(path) as Texture2D).get_image()
+	var img: Image = (load(path) as Texture2D).get_image().duplicate()   # never paint on the shared copy
 	img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
 	return img

@@ -1,0 +1,7 @@
+Oh! Someone is playing again... Hi! Welcome to the temple.
+Use ARROWS or WASD to move me around.
+I can push boulders from the side. Just never stand under one!
+Collect the memory fragments. We need all of them to open the exit.
+There's a hidden chest somewhere with a diamond inside. We'll need it, so look carefully!
+Enemies and falling rocks cost a heart. I only have three, so be careful!
+ESC pauses the game. Ready? Let's go!
