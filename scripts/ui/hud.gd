@@ -1,56 +1,96 @@
 extends Control
-## In-room HUD: room name, fragment counter (top right), controls hint, short notices.
-## Owner: Developer B. Short messages (message blocks, the snake's lines, hints) go to the
-## stone tablet at the bottom (MessageTablet).
-## Lives on a CanvasLayer (screen space), so it does not scroll with the level camera.
+## In-room HUD: stone bar at the top (portrait, lives, fragments, key diamond, room gems, compass)
+## and a stone pause button bottom right. Art: assets/ui/hud (cut from
+## assets/_docs/hud/hud_mockup.png). Owner: Developer B.
+## Short messages (message blocks, the snake's lines, hints) go to the stone tablet at the bottom
+## (MessageTablet). Lives on a CanvasLayer (screen space), so it does not scroll with the camera.
+##
+## Animations: the bar slides in on every room; hearts beat (fast when one is left) and a lost
+## heart pops off; fragments bump and sparkle, gold when the gate has enough; the key diamond drops
+## into its slot and shines; the gem of the current room pulses; the compass needle swings toward
+## the exit gate and spins when it opens; the buttons squash on press.
 
 const NOTICE_TIME := 2.0
 ## Seconds a message-block text stays after the hero steps off the block.
 const MESSAGE_LINGER := 0.5
-## Fragment counter: small stone panel (message tablet 9-slice) in the top-right corner,
-## always visible in a room with fragments, updated on every pickup.
-const TABLET_DIR := "res://assets/ui/message_tablet/"
-const FRAGMENT_PANEL_SIZE := Vector2(264, 60)
-const FRAGMENT_TEXT_COLOR := Color("#ECE2C4")
-const FRAGMENT_OUTLINE := Color("#1E1812")
+const ART := "res://assets/ui/hud/"
+## Bar layout (px in bar.png, 1280 x 160).
+const BAR_SIZE := Vector2(1280, 160)
+## The bar and the buttons are drawn at this scale (the art is cut at full mockup size).
+const HUD_SCALE := 0.75
+const BAR_TOP := 6.0
+## Gap between the pause button and the screen corner (screen px).
+const BUTTON_MARGIN := Vector2(18, 14)
+const PORTRAIT_POS := Vector2(28, 11)
+const HEART_POS: Array[Vector2] = [Vector2(185, 35), Vector2(253, 35), Vector2(321, 35)]
+const FRAGMENT_ICON_POS := Vector2(537, 31)
+const FRAGMENT_BOX := Rect2(596, 51, 93, 29)
+const KEY_CENTER := Vector2(735, 62)
+const KEY_SIZE := 54.0
+const GEM_POS: Array[Vector2] = [Vector2(978, 48), Vector2(1020, 48), Vector2(1064, 48)]
+const GEM_FILES: Array[String] = ["gem_green", "gem_blue", "gem_purple"]
+const NEEDLE_POS := Vector2(1160, 40)
+const KEY_ICON := "res://assets/objects/diamond_blue_big.png"
+const KEY_SHINE := "res://assets/objects/diamond_blue_big_shine_%d.png"
+const TEXT_COLOR := Color("#ECE2C4")
+const TEXT_GOLD := Color("#FFD966")
+const OUTLINE := Color("#1E1812")
+const GEM_DIM := Color(0.32, 0.32, 0.36)
+const BEAT_PERIOD := 1.6
+const BEAT_PERIOD_DANGER := 0.55
+## Compass needle spring.
+const NEEDLE_STIFFNESS := 60.0
+const NEEDLE_DAMPING := 7.0
 
 var level: Node = null:  # LevelController (LevelAPI, contract 7.4); set by main_flow.gd
 	set = _set_level
 
-var _room_label: Label
-var _fragment_panel: Control
+var _top: Control
+var _portrait: TextureRect
+var _hearts: Array[TextureRect] = []
+var _hearts_empty: Array[TextureRect] = []
+var _fragment_icon: TextureRect
 var _fragment_label: Label
-var _hint_label: Label
+var _key: TextureRect
+var _key_frames: Array[Texture2D] = []
+var _gems: Array[TextureRect] = []
+var _needle: TextureRect
+var _buttons: Control
+var _pause_button: TextureButton
+var _room_banner: Label
 var _notice: Label
 var _notice_tween: Tween
+var _tablet: MessageTablet
+
 var _room_id := ""
 var _collected := 0
 var _total := 0
-var _tablet: MessageTablet
+var _lives := 3
+var _has_key := false
+var _exit_cell := Vector2i(-1, -1)
+var _time := 0.0
+var _needle_angle := 0.0
+var _needle_speed := 0.0
+var _needle_spin := 0.0       # extra turns still to spin (exit opened)
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_bar()
+	_build_buttons()
 
-	_room_label = UiKit.label("", 22, HORIZONTAL_ALIGNMENT_LEFT)
-	_room_label.position = Vector2(24, 16)
-	add_child(_room_label)
+	_room_banner = _label("", 22, TEXT_COLOR)
+	_room_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_room_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_room_banner.offset_top = BAR_TOP + BAR_SIZE.y * HUD_SCALE + 4
+	_room_banner.modulate.a = 0.0
+	add_child(_room_banner)
 
-	_build_fragment_panel()
-
-	_hint_label = UiKit.label("", 16)
-	_hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint_label.offset_bottom = -12
-	_hint_label.modulate.a = 0.75
-	add_child(_hint_label)
-
-	_notice = UiKit.label("", 34)
+	_notice = _label("", 30, TEXT_COLOR)
 	_notice.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_notice.offset_top = 90
+	_notice.offset_top = BAR_TOP + BAR_SIZE.y * HUD_SCALE + 44
 	_notice.modulate.a = 0.0
 	add_child(_notice)
 
@@ -63,12 +103,22 @@ func _ready() -> void:
 	# stepping off a message block closes its text soon (MESSAGE_LINGER s)
 	EventBus.message_left.connect(func(id: String) -> void: _tablet.dismiss("msg_" + id, MESSAGE_LINGER))
 	EventBus.diamond_collected.connect(_on_diamond_collected)
-	EventBus.exit_opened.connect(func(_c: Vector2i) -> void: show_notice(Texts.t("hud_exit_open")))
+	EventBus.exit_opened.connect(_on_exit_opened)
 	EventBus.rewound.connect(_sync_from_level.unbind(1))
-	EventBus.undo_performed.connect(_sync_from_level.unbind(1))
 	EventBus.room_restarted.connect(_sync_from_level.unbind(1))
 	Texts.language_changed.connect(func(_l: String) -> void: _refresh())
 	_refresh()
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_time += delta
+	_animate_hearts()
+	_animate_needle(delta)
+	_animate_gems()
+	_animate_key()
+	_animate_fragments()
 
 
 ## Short centred message that fades out (exit open, missing level, ...).
@@ -77,7 +127,10 @@ func show_notice(text: String, time: float = NOTICE_TIME) -> void:
 	if _notice_tween:
 		_notice_tween.kill()
 	_notice.modulate.a = 1.0
+	_notice.pivot_offset = _notice.size / 2
+	_notice.scale = Vector2.ONE * 1.3
 	_notice_tween = create_tween()
+	_notice_tween.tween_property(_notice, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_notice_tween.tween_interval(time)
 	_notice_tween.tween_property(_notice, "modulate:a", 0.0, 0.5)
 
@@ -91,6 +144,26 @@ func tablet() -> MessageTablet:
 	return _tablet
 
 
+## Text of the fragment counter ("" in a room without fragments).
+func fragment_text() -> String:
+	return _fragment_label.text if _fragment_label.visible else ""
+
+
+## Hearts shown full (for tests).
+func lives_shown() -> int:
+	var n := 0
+	for h in _hearts:
+		if h.visible:
+			n += 1
+	return n
+
+
+func has_key_shown() -> bool:
+	return _key.visible
+
+
+# ---------------------------------------------------------------- level
+
 func _set_level(value: Node) -> void:
 	level = value
 	if level == null:
@@ -99,6 +172,10 @@ func _set_level(value: Node) -> void:
 		level.gate_locked.connect(_on_gate_locked)
 	if level.has_signal("dialog_requested") and not level.dialog_requested.is_connected(_on_dialog_requested):
 		level.dialog_requested.connect(_on_dialog_requested)
+	if level.has_signal("lives_changed") and not level.lives_changed.is_connected(_on_lives_changed):
+		level.lives_changed.connect(_on_lives_changed)
+	if level.has_signal("key_collected") and not level.key_collected.is_connected(_on_key_collected):
+		level.key_collected.connect(_on_key_collected)
 
 
 ## The level waits until dialog_finished(): one tablet message per line, snake icon.
@@ -113,26 +190,76 @@ func _finish_dialog() -> void:
 		level.dialog_finished()
 
 
-## Walked into the closed gate.
+## Walked into the closed gate: the missing parts of the bar shake.
 func _on_gate_locked(fragments_missing: int, key_missing: bool) -> void:
 	var id := "hint_gate_both" if fragments_missing > 0 and key_missing else ("hint_gate_key" if key_missing else "hint_gate_fragments")
 	show_message(Texts.t(id, { "n": fragments_missing }), &"warning", "gate")
+	if fragments_missing > 0:
+		_wiggle(_fragment_label)
+	if key_missing:
+		_flash_key_slot()
 
 
 func _on_room_loaded(room_id: String) -> void:
 	_room_id = room_id
 	_tablet.clear()
-	_sync_from_level()
+	_exit_cell = _find_exit()
+	_needle_spin = 0.0
+	_sync_from_level(true)
+	_slide_in()
 
 
 func _on_diamond_collected(_cell: Vector2i, collected: int, total: int) -> void:
+	var reached := collected >= total and _collected < total
 	_collected = collected
 	_total = total
 	_refresh()
-	_bump(_fragment_panel)
+	_bump(_fragment_icon, 1.45)
+	_bump(_fragment_label, 1.3)
+	_bump(_portrait, 1.08)
+	_sparkle(FRAGMENT_ICON_POS + _fragment_icon.size / 2, Color("#D9A6FF"), 8)
+	if reached:
+		_sparkle(FRAGMENT_BOX.get_center(), TEXT_GOLD, 16)
 
 
-func _sync_from_level() -> void:
+func _on_lives_changed(lives: int) -> void:
+	var before := _lives
+	_lives = lives
+	if lives < before:
+		_hurt()
+		for i in range(lives, mini(before, _hearts.size())):
+			_break_heart(i)
+	elif lives > before:
+		for i in range(before, mini(lives, _hearts.size())):
+			_hearts[i].visible = true
+			_bump(_hearts[i], 1.5)
+			_sparkle(HEART_POS[i] + _hearts[i].size / 2, Color("#FF7A7A"), 6)
+
+
+func _on_key_collected(_cell: Vector2i) -> void:
+	if _has_key:
+		return
+	_has_key = true
+	# the diamond arrives with the level's reward flight, then drops into the slot
+	_key.visible = true
+	_key.scale = Vector2.ONE * 2.2
+	_key.modulate = Color(3, 3, 3, 0)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_key, "scale", Vector2.ONE, 0.45).set_delay(0.75).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_key, "modulate", Color.WHITE, 0.45).set_delay(0.75)
+	tw.chain().tween_callback(func() -> void:
+		_sparkle(KEY_CENTER, Color("#9EE7FF"), 14)
+		_bump(_portrait, 1.1))
+
+
+func _on_exit_opened(_cell: Vector2i) -> void:
+	show_notice(Texts.t("hud_exit_open"))
+	_needle_spin = TAU * 2.0
+	_needle.modulate = Color(1.6, 1.4, 0.7)
+	create_tween().tween_property(_needle, "modulate", Color.WHITE, 1.6)
+
+
+func _sync_from_level(snap := false) -> void:
 	if level != null and level.has_method("get_diamonds"):
 		var d: Vector2i = level.get_diamonds()
 		_collected = d.x
@@ -140,76 +267,352 @@ func _sync_from_level() -> void:
 		# The goal is the fragments that open the gate (room1: 15 of 18), the same number the
 		# diamond_collected event carries.
 		var sim = level.get("state")
-		if sim != null and sim.has_method("needed"):
-			_total = sim.needed()
+		if sim != null:
+			if sim.has_method("needed"):
+				_total = sim.needed()
+			_has_key = bool(sim.get("has_key"))
+		var lives = level.get("lives")
+		if lives != null:
+			_lives = int(lives)
+	_key.visible = _has_key
+	_key.scale = Vector2.ONE
+	_key.modulate = Color.WHITE
+	for i in _hearts.size():
+		_hearts[i].visible = i < _lives
+		_hearts[i].modulate = Color.WHITE
+	if snap:
+		_needle_angle = _target_angle()
+		_needle_speed = 0.0
 	_refresh()
 
 
 func _refresh() -> void:
+	_fragment_label.text = "%d / %d" % [_collected, _total]
+	_fragment_label.visible = _total > 0
 	var n := Consts.ROOMS.find(_room_id) + 1
-	_room_label.text = Texts.t("hud_room", { "n": n, "name": Texts.t("room_name_" + _room_id) }) if n > 0 else ""
-	_fragment_label.text = Texts.t("hud_fragment", { "n": _collected, "total": _total })
-	_fragment_panel.visible = _total > 0
-	_hint_label.text = Texts.t("hud_hint")
+	_room_banner.text = Texts.t("hud_room", { "n": n, "name": Texts.t("room_name_" + _room_id) }) if n > 0 else ""
 
 
-func _build_fragment_panel() -> void:
-	_fragment_panel = Control.new()
-	_fragment_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fragment_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_fragment_panel.offset_left = -FRAGMENT_PANEL_SIZE.x - 16
-	_fragment_panel.offset_right = -16
-	_fragment_panel.offset_top = 12
-	_fragment_panel.offset_bottom = 12 + FRAGMENT_PANEL_SIZE.y
-	add_child(_fragment_panel)
-
-	var back := NinePatchRect.new()
-	if ResourceLoader.exists(TABLET_DIR + "message_tablet_9slice.png"):
-		back.texture = load(TABLET_DIR + "message_tablet_9slice.png")
-	back.patch_margin_left = 24
-	back.patch_margin_right = 24
-	back.patch_margin_top = 20
-	back.patch_margin_bottom = 20
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fragment_panel.add_child(back)
-
-	# icon + text as one row, centred in the panel
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override(&"separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fragment_panel.add_child(row)
-
-	var icon := TextureRect.new()
-	if ResourceLoader.exists(TABLET_DIR + "msg_icon_fragment.png"):
-		icon.texture = load(TABLET_DIR + "msg_icon_fragment.png")
-	icon.custom_minimum_size = Vector2(32, 32)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(icon)
-
-	_fragment_label = Label.new()
-	_fragment_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fragment_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_fragment_label.add_theme_font_override(&"font", UiKit.pixel_font())
-	_fragment_label.add_theme_font_size_override(&"font_size", 20)
-	_fragment_label.add_theme_color_override(&"font_color", FRAGMENT_TEXT_COLOR)
-	_fragment_label.add_theme_color_override(&"font_outline_color", FRAGMENT_OUTLINE)
-	_fragment_label.add_theme_constant_override(&"outline_size", 4)
-	row.add_child(_fragment_label)
-	_fragment_panel.visible = false
+func _find_exit() -> Vector2i:
+	var sim = level.get("state") if level != null else null
+	if sim == null:
+		return Vector2i(-1, -1)
+	var floors: PackedByteArray = sim.floors
+	for i in floors.size():
+		if floors[i] == SimTypes.Floor.EXIT:
+			return sim.cell_at(i)
+	return Vector2i(-1, -1)
 
 
-## Text of the fragment counter ("" when hidden).
-func fragment_text() -> String:
-	return _fragment_label.text if _fragment_panel.visible else ""
+# ---------------------------------------------------------------- building
+
+func _build_bar() -> void:
+	# fixed, scaled anchor at the top centre; _top inside it slides and shakes
+	var anchor := Control.new()
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anchor.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	anchor.offset_left = -BAR_SIZE.x * HUD_SCALE / 2
+	anchor.offset_right = anchor.offset_left + BAR_SIZE.x
+	anchor.offset_top = BAR_TOP
+	anchor.offset_bottom = BAR_TOP + BAR_SIZE.y
+	anchor.scale = Vector2.ONE * HUD_SCALE
+	add_child(anchor)
+	_top = Control.new()
+	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.size = BAR_SIZE
+	anchor.add_child(_top)
+	_top.add_child(_art("bar", Vector2.ZERO))
+	_portrait = _art("portrait", PORTRAIT_POS)
+	_top.add_child(_portrait)
+	for i in HEART_POS.size():
+		var empty := _art("heart_empty_%d" % (i + 1), HEART_POS[i])
+		_top.add_child(empty)
+		_hearts_empty.append(empty)
+		var full := _art("heart_%d" % (i + 1), HEART_POS[i])
+		_top.add_child(full)
+		_hearts.append(full)
+	_fragment_icon = _art("fragment_icon", FRAGMENT_ICON_POS)
+	_top.add_child(_fragment_icon)
+	_fragment_label = _label("", 20, TEXT_COLOR)
+	_fragment_label.position = FRAGMENT_BOX.position
+	_fragment_label.size = FRAGMENT_BOX.size
+	_top.add_child(_fragment_label)
+
+	_key = TextureRect.new()
+	_key.texture = load(KEY_ICON) if ResourceLoader.exists(KEY_ICON) else null
+	_key.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_key.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_key.size = Vector2(KEY_SIZE, KEY_SIZE)
+	_key.position = KEY_CENTER - _key.size / 2
+	_key.pivot_offset = _key.size / 2
+	_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_key.visible = false
+	_top.add_child(_key)
+	for i in range(1, 5):
+		var path := KEY_SHINE % i
+		if ResourceLoader.exists(path):
+			_key_frames.append(load(path))
+
+	for i in GEM_POS.size():
+		var gem := _art(GEM_FILES[i], GEM_POS[i])
+		_top.add_child(gem)
+		_gems.append(gem)
+	_needle = _art("compass_needle", NEEDLE_POS)
+	_needle.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # it turns: smooth edges
+	_top.add_child(_needle)
 
 
-func _bump(node: Control) -> void:
+func _build_buttons() -> void:
+	_buttons = Control.new()
+	_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_buttons.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # slides down as a whole
+	add_child(_buttons)
+	# scaled around the bottom-right corner of the screen
+	var corner := Control.new()
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	corner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	corner.scale = Vector2.ONE * HUD_SCALE
+	_buttons.add_child(corner)
+	_pause_button = _button(corner, "button_pause", func() -> void:
+		_press_anim(_pause_button)
+		var press := InputEventAction.new()
+		press.action = &"pause"
+		press.pressed = true
+		Input.parse_input_event(press)
+		var release := InputEventAction.new()
+		release.action = &"pause"
+		Input.parse_input_event(release))
+	# in the corner (unscaled px, from the corner)
+	_pause_button.position = -BUTTON_MARGIN / HUD_SCALE - _pause_button.size
+
+
+func _art(file: String, pos: Vector2) -> TextureRect:
+	var t := TextureRect.new()
+	var path := ART + file + ".png"
+	t.texture = load(path) if ResourceLoader.exists(path) else null
+	t.position = pos
+	if t.texture != null:
+		t.size = t.texture.get_size()
+	t.pivot_offset = t.size / 2
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+func _button(parent: Control, file: String, on_pressed: Callable) -> TextureButton:
+	var b := TextureButton.new()
+	var path := ART + file + ".png"
+	b.texture_normal = load(path) if ResourceLoader.exists(path) else null
+	var size := b.texture_normal.get_size() if b.texture_normal != null else Vector2(96, 96)
+	b.size = size
+	b.pivot_offset = b.size / 2
+	b.focus_mode = Control.FOCUS_NONE   # arrows keep moving the hero
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.pressed.connect(func() -> void:
+		Audio.play_sfx(&"click")
+		on_pressed.call())
+	b.mouse_entered.connect(func() -> void:
+		create_tween().tween_property(b, "modulate", Color(1.25, 1.25, 1.15), 0.1))
+	b.mouse_exited.connect(func() -> void:
+		create_tween().tween_property(b, "modulate", Color.WHITE, 0.15))
+	b.button_down.connect(func() -> void: b.scale = Vector2(1.08, 0.88))
+	b.button_up.connect(func() -> void:
+		create_tween().tween_property(b, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT))
+	parent.add_child(b)
+	return b
+
+
+func _label(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_override(&"font", UiKit.pixel_font())
+	l.add_theme_font_size_override(&"font_size", size)
+	l.add_theme_color_override(&"font_color", color)
+	l.add_theme_color_override(&"font_outline_color", OUTLINE)
+	l.add_theme_constant_override(&"outline_size", 4)
+	return l
+
+
+# ---------------------------------------------------------------- animation
+
+## Bar drops in from above, buttons rise from below, the room name fades in under the bar.
+func _slide_in() -> void:
+	_top.position = Vector2(0, -BAR_SIZE.y - BAR_TOP / HUD_SCALE)
+	_buttons.position.y = 140.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_top, "position:y", 0.0, 0.55).set_delay(0.15)
+	tw.tween_property(_buttons, "position:y", 0.0, 0.45).set_delay(0.35)
+	if _room_banner.text.is_empty():
+		return
+	var banner := create_tween()
+	_room_banner.modulate.a = 0.0
+	banner.tween_interval(0.6)
+	banner.tween_property(_room_banner, "modulate:a", 1.0, 0.4)
+	banner.tween_interval(2.2)
+	banner.tween_property(_room_banner, "modulate:a", 0.0, 0.6)
+
+
+func _animate_hearts() -> void:
+	var danger := _lives == 1
+	var period := BEAT_PERIOD_DANGER if danger else BEAT_PERIOD
+	for i in _hearts.size():
+		var h := _hearts[i]
+		if not h.visible:
+			continue
+		# a quick double thump, each heart a bit after the one before it
+		var t := fposmod(_time / period - i * 0.12, 1.0)
+		var k := maxf(0.0, sin(t * TAU * 2.0)) * (1.0 if t < 0.5 else 0.0)
+		h.scale = Vector2.ONE * (1.0 + k * (0.14 if danger else 0.07))
+		h.modulate = Color(1.0 + k * 0.6, 1.0, 1.0) if danger else Color.WHITE
+
+
+func _animate_needle(delta: float) -> void:
+	if _needle_spin > 0.0:
+		var step := minf(_needle_spin, delta * TAU * 2.5)
+		_needle_spin -= step
+		_needle_angle += step
+		_needle_speed = 0.0
+	else:
+		var target := _target_angle() + sin(_time * 1.7) * 0.05   # it never sits perfectly still
+		var diff := wrapf(target - _needle_angle, -PI, PI)
+		_needle_speed += (diff * NEEDLE_STIFFNESS - _needle_speed * NEEDLE_DAMPING) * delta
+		_needle_angle += _needle_speed * delta
+	_needle.rotation = _needle_angle
+
+
+## Up = 0; points from the hero to the exit gate.
+func _target_angle() -> float:
+	var sim = level.get("state") if level != null else null
+	if sim == null or _exit_cell.x < 0:
+		return sin(_time * 0.6) * 0.6   # no exit: it wanders
+	var d := Vector2(_exit_cell - (sim.hero.cell as Vector2i))
+	return 0.0 if d == Vector2.ZERO else atan2(d.x, -d.y)
+
+
+func _animate_gems() -> void:
+	var current := Consts.ROOMS.find(_room_id)
+	for i in _gems.size():
+		var g := _gems[i]
+		if i < current:
+			# rooms already done: bright, a twinkle now and then
+			var tw := maxf(0.0, sin(_time * 2.3 + i * 2.1)) ** 12
+			g.modulate = Color(1, 1, 1) * (1.0 + tw * 0.8)
+			g.scale = Vector2.ONE
+		elif i == current:
+			var p := 0.5 + 0.5 * sin(_time * 3.0)
+			g.modulate = Color(1, 1, 1) * (0.85 + p * 0.55)
+			g.scale = Vector2.ONE * (1.0 + p * 0.08)
+		else:
+			g.modulate = GEM_DIM
+			g.scale = Vector2.ONE
+
+
+func _animate_key() -> void:
+	if not _key.visible or _key_frames.is_empty():
+		return
+	# the shine sweeps over the diamond every 2.5 s
+	var t := fposmod(_time, 2.5)
+	var frame := int(t / 0.08)
+	if frame < _key_frames.size():
+		_key.texture = _key_frames[frame]
+	elif ResourceLoader.exists(KEY_ICON):
+		_key.texture = load(KEY_ICON)
+
+
+func _animate_fragments() -> void:
+	var done := _total > 0 and _collected >= _total
+	if done:
+		var p := 0.5 + 0.5 * sin(_time * 4.0)
+		_fragment_label.add_theme_color_override(&"font_color", TEXT_COLOR.lerp(TEXT_GOLD, 0.6 + p * 0.4))
+		_fragment_icon.modulate = Color(1, 1, 1) * (1.0 + p * 0.35)
+	else:
+		_fragment_label.add_theme_color_override(&"font_color", TEXT_COLOR)
+		_fragment_icon.modulate = Color.WHITE
+
+
+## A heart flies off: red copy pops up, spins away and fades; the stone heart stays.
+func _break_heart(i: int) -> void:
+	var h := _hearts[i]
+	h.visible = false
+	var ghost := TextureRect.new()
+	ghost.texture = h.texture
+	ghost.position = HEART_POS[i]
+	ghost.size = h.size
+	ghost.pivot_offset = h.size / 2
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.add_child(ghost)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(ghost, "scale", Vector2.ONE * 1.6, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "position:y", ghost.position.y + 70, 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(ghost, "rotation", 0.9, 0.6)
+	tw.tween_property(ghost, "modulate", Color(2, 0.6, 0.6, 0), 0.6)
+	tw.chain().tween_callback(ghost.queue_free)
+	_sparkle(HEART_POS[i] + h.size / 2, Color("#FF5050"), 10)
+
+
+## The bar shakes and the portrait flashes red.
+func _hurt() -> void:
+	var tw := create_tween()
+	for k in 6:
+		tw.tween_property(_top, "position:x", (8.0 if k % 2 == 0 else -8.0) * (1.0 - k / 6.0), 0.04)
+	tw.tween_property(_top, "position:x", 0.0, 0.04)
+	_portrait.modulate = Color(2.2, 0.5, 0.5)
+	create_tween().tween_property(_portrait, "modulate", Color.WHITE, 0.5)
+
+
+func _flash_key_slot() -> void:
+	if _key.visible:
+		return
+	var ring := ColorRect.new()
+	ring.color = Color(0.6, 0.9, 1.0, 0.0)
+	ring.size = Vector2(KEY_SIZE, KEY_SIZE) * 1.2
+	ring.position = KEY_CENTER - ring.size / 2
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.add_child(ring)
+	var tw := create_tween()
+	for k in 3:
+		tw.tween_property(ring, "color:a", 0.45, 0.1)
+		tw.tween_property(ring, "color:a", 0.0, 0.15)
+	tw.tween_callback(ring.queue_free)
+
+
+func _press_anim(b: Control) -> void:
+	b.scale = Vector2(1.1, 0.86)
+	create_tween().tween_property(b, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+func _bump(node: Control, amount: float = 1.25) -> void:
 	node.pivot_offset = node.size / 2
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(node, "scale", Vector2.ONE * 1.25, 0.08)
-	tw.tween_property(node, "scale", Vector2.ONE, 0.2)
+	tw.tween_property(node, "scale", Vector2.ONE * amount, 0.08)
+	tw.tween_property(node, "scale", Vector2.ONE, 0.25)
+
+
+func _wiggle(node: Control) -> void:
+	node.pivot_offset = node.size / 2
+	var tw := create_tween()
+	for k in 4:
+		tw.tween_property(node, "rotation", 0.12 if k % 2 == 0 else -0.12, 0.05)
+	tw.tween_property(node, "rotation", 0.0, 0.05)
+
+
+## Little stars bursting from `at` (bar coordinates).
+func _sparkle(at: Vector2, color: Color, count: int) -> void:
+	for k in count:
+		var s := ColorRect.new()
+		var size := randf_range(3.0, 6.0)
+		s.size = Vector2(size, size)
+		s.pivot_offset = s.size / 2
+		s.position = at - s.size / 2
+		s.color = color.lightened(randf() * 0.4)
+		s.rotation = PI / 4
+		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_top.add_child(s)
+		var dir := Vector2.from_angle(TAU * k / count + randf() * 0.5)
+		var dist := randf_range(26.0, 54.0)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(s, "position", s.position + dir * dist, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(s, "scale", Vector2.ZERO, 0.5).set_delay(0.15)
+		tw.chain().tween_callback(s.queue_free)
