@@ -34,12 +34,12 @@ var _events: Array[String] = []
 
 ## Start cave, bottom corridor and right side; then the story of the guide: free the snake, it
 ## opens the door, the water escape along its path, the hidden chest it reveals; then the turned
-## rotation chamber with the key chest, and out through the gate with exactly 15 fragments.
+## rotation chamber with the key chest, the last fragments, and out through the gate with all 18.
 func test_room1_full_playthrough() -> void:
 	var result := LevelLoader.load_level("room1")
 	assert_true(result.ok(), result.error)
 	_s = result.state
-	assert_eq(_s.needed(), 15, "15 fragments needed")
+	assert_eq(_s.needed(), 18, "every fragment is needed: 18")
 	assert_eq(_s.diamonds_total, 18, "15 on the map + 3 in the hidden chest")
 	var avoid := HOLDING + [SNAKE_CORRIDOR]
 	# the friend snake at (2,18) is freed by cutting the bush beside it: (3,18) or (2,19)
@@ -113,6 +113,10 @@ func test_room1_full_playthrough() -> void:
 	_go(Vector2i(17, 16), avoid)
 	_open(Vector2i.UP)
 	_expect_event("key_collected")
+	# the gate wants all 18: the last three fragments up in the top right and above the chamber
+	_go(Vector2i(27, 7), avoid)
+	_go(Vector2i(29, 2), avoid)
+	_top_shaft_fragment(avoid)
 	_expect_event("exit_opened")
 	# out: up to row 1 and into the gate
 	_go(Vector2i(17, 1), avoid)
@@ -121,8 +125,39 @@ func test_room1_full_playthrough() -> void:
 	assert_eq(_chests, 2, "hidden chest + main chest")
 	assert_true(_s.has_key, "key diamond")
 	assert_eq(_s.water_row, _s.water_zone.position.y, "the zone stays flooded")
-	assert_eq(_s.diamonds_collected, 15, "exactly the 15 the gate needs")
+	assert_eq(_s.diamonds_collected, 18, "all 18, as the gate needs")
 	assert_true(_s.completed, "room completed")
+
+## The fragment at the top of the shaft at x = 17 (18th of 18): from the message block at (16,9)
+## dig up under the shaft's boulder, drop back and step aside onto the block; the boulder falls
+## past and the shaft is open up to the fragment.
+func _top_shaft_fragment(avoid: Array) -> void:
+	_go(Vector2i(16, 9), avoid)
+	_step_to(Vector2i(17, 9))
+	_step_to(Vector2i(17, 8))
+	# straight back down and aside with no pause between the steps (keys held), ahead of the boulder
+	_log.append("run from the boulder")
+	for i in 4 * Consts.STEP_TICKS:
+		if not _error.is_empty() or (_s.hero.cell == Vector2i(16, 9) and _s.hero.progress == 0):
+			break
+		var dir := Vector2i.DOWN if _s.hero.cell == Vector2i(17, 8) else Vector2i.LEFT
+		_tick(SimInput.new(dir))
+	_idle(6 * Consts.STEP_TICKS)
+	_go(Vector2i(17, 5), avoid)
+
+
+## One step to the neighbouring `target` (no path finding, no avoiding).
+func _step_to(target: Vector2i) -> void:
+	if not _error.is_empty():
+		return
+	_log.append("step %s -> %s" % [_s.hero.cell, target])
+	for i in 4 * Consts.STEP_TICKS:
+		if _s.hero.cell == target and _s.hero.progress == 0:
+			return
+		_tick(SimInput.new(target - _s.hero.cell if _s.hero.cell != target else Vector2i.ZERO))
+		if not _error.is_empty():
+			return
+	_fail("could not step to %s" % target)
 
 # ---- bot ----
 
@@ -397,10 +432,14 @@ func test_room1_story_first_has_no_softlock() -> void:
 	_go(Vector2i(14, 15), column)
 	# the fragment at the bottom of the column, then back up and out through the gate
 	_go(Vector2i(34, 22), column)
+	# the gate wants all 18: the last three
+	_go(Vector2i(31, 23), column)
+	_go(Vector2i(24, 21), column)
+	_top_shaft_fragment(column)
 	_go(Vector2i(23, 3), column)
 	_go(Vector2i(17, 1), column)
 	_go(Vector2i(17, 0), column)
 	assert_eq(_error, "", "story-first playthrough failed:\n        " + "\n        ".join(_log))
 	assert_true(_s.has_key, "key diamond")
-	assert_true(_s.diamonds_collected >= 15, "enough fragments for the gate")
+	assert_eq(_s.diamonds_collected, 18, "all 18 fragments for the gate")
 	assert_true(_s.completed, "room completed")

@@ -239,6 +239,66 @@ static func button(text: String, on_pressed: Callable, width: float = 300.0) -> 
 	return b
 
 
+## Gives the pixels of `rect` the hue `hue` and scales their saturation. With near_hue >= 0
+## only pixels within 0.2 of that hue (and not grey) change.
+static func recolour(img: Image, rect: Rect2i, hue: float, sat_ratio: float, near_hue: float) -> void:
+	rect = rect.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a == 0.0:
+				continue
+			if near_hue >= 0.0 and (c.s < 0.12 or absf(wrapf(c.h - near_hue, -0.5, 0.5)) > 0.2):
+				continue
+			c.h = hue   # one hue for every pixel, so no stray highlight keeps the old colour
+			c.s = clampf(c.s * sat_ratio, 0.0, 1.0)
+			img.set_pixel(x, y, c)
+
+
+## Average colour of the clearly coloured pixels (hue averaged on the circle); alpha 0 if none.
+static func main_colour(img: Image) -> Color:
+	if img == null:
+		return Color(0, 0, 0, 0)
+	img = img.duplicate() as Image
+	img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var hx := 0.0
+	var hy := 0.0
+	var sat := 0.0
+	var val := 0.0
+	var n := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.s < 0.3 or c.v < 0.3:
+				continue
+			hx += cos(c.h * TAU)
+			hy += sin(c.h * TAU)
+			sat += c.s
+			val += c.v
+			n += 1
+	if n == 0:
+		return Color(0, 0, 0, 0)
+	return Color.from_hsv(fposmod(atan2(hy, hx) / TAU, 1.0), sat / n, val / n)
+
+
+## `base` recoloured to the main colour of `reference` (same shape and shading), e.g. the purple
+## fragment icon in the aqua of the Ice Hall fragments. `base` itself when either is missing or
+## the colours already match.
+static func tinted_like(base: Texture2D, reference: Texture2D) -> Texture2D:
+	if base == null or reference == null:
+		return base
+	var img := base.get_image()
+	img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var have := main_colour(img)
+	var want := main_colour(reference.get_image())
+	if have.a == 0.0 or want.a == 0.0 or absf(wrapf(want.h - have.h, -0.5, 0.5)) < 0.03:
+		return base
+	recolour(img, Rect2i(Vector2i.ZERO, img.get_size()), want.h, want.s / maxf(have.s, 0.01), -1.0)
+	return ImageTexture.create_from_image(img)
+
+
 ## Full-screen colour rect that blocks clicks to whatever is behind it.
 static func backdrop(color: Color = DIM) -> ColorRect:
 	var r := ColorRect.new()

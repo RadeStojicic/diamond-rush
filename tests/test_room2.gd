@@ -22,7 +22,7 @@ func test_room2_loads_as_in_the_guide() -> void:
 	assert_eq(s.theme, "ice", "ice theme")
 	assert_eq(s.hero.cell, Vector2i(2, 23), "hero start")
 	assert_eq(s.diamonds_total, 16, "16 fragments")
-	assert_eq(s.needed(), 15, "15 needed")
+	assert_eq(s.needed(), 16, "every fragment is needed: 16")
 	assert_true(s.key_required, "the gate needs the red diamond")
 	assert_eq(s.object_at(Vector2i(31, 13)).kind, SimTypes.Kind.CHEST_BLUE, "main chest")
 	assert_eq(_count_terrain(s, SimTypes.Terrain.THIN_ICE), 72, "thin ice")
@@ -322,3 +322,50 @@ func test_frozen_old_hero_is_found_once() -> void:
 	types = _ticks(s, 5)
 	assert_true(not types.has("frozen_hero_found"), "not again")
 	assert_true(s.duplicate_deep().frozen_found, "kept in undo snapshots")
+
+# ---- room 2 ending: the old hero thaws ----
+
+func test_no_thaw_without_the_red_diamond() -> void:
+	var s := _load()
+	s.hero.cell = Vector2i(14, 2)
+	var types := _ticks(s, 5)
+	assert_true(not types.has("old_hero_thaw"), "no thaw before the red diamond")
+	assert_eq(s.thaw_state, 0, "still frozen")
+	assert_eq(s.get_terrain(Vector2i(13, 2)), SimTypes.Terrain.FROZEN, "the ice block stays")
+
+
+func test_the_red_diamond_thaws_him_once_and_the_gate_waits_for_it() -> void:
+	var s := _load()
+	assert_eq(s.frozen_cell, Vector2i(13, 2), "the loader knows where he is")
+	s.has_key = true
+	s.diamonds_collected = s.needed()
+	assert_true(not s.exit_ready(), "the gate waits for the thaw")
+	s.hero.cell = Vector2i(13, 3)   # any tile next to him
+	var types := _ticks(s, 2)
+	assert_eq(types.count("frozen_hero_found"), 1, "found (his lines first)")
+	assert_eq(types.count("old_hero_thaw"), 1, "the thaw starts")
+	assert_eq(s.thaw_state, 1, "thawing")
+	types = _ticks(s, 5)
+	assert_true(not types.has("old_hero_thaw"), "only once")
+	assert_true(not s.exit_open, "closed while he thaws")
+	var events: Array[Dictionary] = []
+	IceEscapeRules.finish_thaw(s, events)
+	assert_eq(s.thaw_state, 2, "thawed")
+	assert_eq(s.get_terrain(Vector2i(13, 2)), SimTypes.Terrain.NONE, "the ice block is gone")
+	assert_true(s.exit_open, "the gate opens")
+	assert_true(events.any(func(e: Dictionary) -> bool: return e["type"] == "exit_opened"), "exit_opened")
+	assert_eq(s.duplicate_deep().thaw_state, 2, "kept in snapshots")
+
+
+func test_thaw_without_every_fragment_keeps_the_gate_closed() -> void:
+	var s := _load()
+	s.has_key = true
+	s.diamonds_collected = s.needed() - 1
+	s.hero.cell = Vector2i(14, 2)
+	_ticks(s, 2)
+	var events: Array[Dictionary] = []
+	IceEscapeRules.finish_thaw(s, events)
+	assert_true(not s.exit_open, "one fragment missing: still closed")
+	s.diamonds_collected += 1
+	HeroRules.update_exit(s, events)
+	assert_true(s.exit_open, "the last fragment opens it")

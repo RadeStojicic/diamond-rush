@@ -59,8 +59,12 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		if hero.progress > 0:
 			return
 		var under := state.object_at(hero.cell)
-		if under != null and is_chest(under.kind):
-			open_chest(state, under, events)  # standing on it opens it (no-op once open)
+		if under != null and is_chest(under.kind) and not is_chest_open(under) and not is_chest_hidden(under):
+			# Standing on a closed chest opens it, and he stops right there even with the key held:
+			# the reward is lifted over his head on the chest, not one cell further on.
+			open_chest(state, under, events)
+			hero.buffered = Vector2i.ZERO
+			return
 		if under != null and under.kind == SimTypes.Kind.BIG_DIAMOND and not state.completed:
 			# Reached the big diamond: the game's end (room 3 has no exit). No more input.
 			state.completed = true

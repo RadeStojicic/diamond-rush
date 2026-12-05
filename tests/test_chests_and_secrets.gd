@@ -50,6 +50,21 @@ func test_standing_on_a_gold_chest_opens_it_once() -> void:
 	assert_eq(_of_type(events, "chest_opened").size(), 1, "opens only once")
 
 
+func test_running_onto_a_chest_stops_on_it() -> void:
+	var s := _state("######\n#PG--#\n######")
+	var chest := s.object_at(Vector2i(2, 1))
+	var events: Array[Dictionary] = []
+	var held := SimInput.new(Vector2i.RIGHT)
+	held.dir = Vector2i.RIGHT   # the key stays down the whole time
+	for i in 60:
+		events.append_array(Sim.tick(s, held))
+		if not _of_type(events, "chest_opened").is_empty():
+			break
+	assert_true(HeroRules.is_chest_open(chest), "opened")
+	assert_eq(s.hero.cell, Vector2i(2, 1), "stopped on the chest in the tick it opened")
+	assert_eq(s.hero.progress, 0, "not already stepping off it")
+
+
 func test_boulder_rests_on_a_chest_the_hero_stands_on() -> void:
 	var s := _state("#####\n#-O-#\n#PG-#\n#####")
 	_run(s, 2, SimInput.new(Vector2i.RIGHT))

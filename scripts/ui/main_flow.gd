@@ -109,9 +109,12 @@ func _on_room_completed(completed_id: String) -> void:
 		SaveData.clear_progress()   # the game is finished
 	else:
 		SaveData.save_progress(next, got["fragments"], got["key"])
+		if bool(level.get("old_hero_thawed")):
+			SaveData.set_flag("old_hero_thawed")   # he follows the hero in room 3
 	if level.has_method("play_hero_animation"):
 		level.play_hero_animation("win")
-	_complete = RoomCompletePanel.create(got["fragments"], got["needed"], got["key"], next.is_empty())
+	_complete = RoomCompletePanel.create(got["fragments"], got["needed"], got["key"], next.is_empty(),
+		got["key_texture"], got["fragment_texture"])
 	_complete.next_pressed.connect(func() -> void:
 		_with_fade(func() -> void:
 			_close_room_complete()
@@ -125,7 +128,13 @@ func _on_room_completed(completed_id: String) -> void:
 
 ## Fragments collected, fragments needed and the key diamond of the room just played.
 func _room_result() -> Dictionary:
-	var got := { "fragments": 0, "needed": 0, "key": false }
+	var got := { "fragments": 0, "needed": 0, "key": false, "key_texture": null, "fragment_texture": null }
+	# the room's colours for the panel icons (red key and aqua fragments in the Ice Hall)
+	if level.has_method("get_key_textures"):
+		var keys: Array = level.get_key_textures()
+		got["key_texture"] = keys[0] if not keys.is_empty() else null
+	if level.has_method("get_fragment_texture"):
+		got["fragment_texture"] = level.get_fragment_texture()
 	if level.has_method("get_diamonds"):
 		var d: Vector2i = level.get_diamonds()
 		got["fragments"] = d.x

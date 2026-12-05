@@ -54,6 +54,12 @@ func test_room2_full_playthrough() -> void:
 	# the old hero, the chamber's two fragments, out through the gate
 	_go(Vector2i(14, 2), avoid)
 	_expect_event("frozen_hero_found")
+	# with the red diamond he thaws (the controller plays it, then calls finish_thaw)
+	_expect_event("old_hero_thaw")
+	var thaw: Array[Dictionary] = []
+	IceEscapeRules.finish_thaw(_s, thaw)
+	for e in thaw:
+		_events.append(e["type"])
 	_go(Vector2i(16, 4), avoid)
 	_go(Vector2i(19, 1), avoid)
 	_go(Vector2i(17, 1), avoid)
