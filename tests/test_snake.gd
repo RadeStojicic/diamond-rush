@@ -66,25 +66,76 @@ func test_no_gravity_for_snakes() -> void:
 
 
 func test_bites_a_hero_in_front() -> void:
-	var s := _state("######\n#P--E#\n######")
+	var s := _state("######
+#P--E#
+######")
 	_ticks(s, STEP)
 	assert_true(not s.hero_dead, "two cells away: safe")
-	var events := _ticks(s, 1)
+	_ticks(s, 1)
 	assert_eq(_snake(s).cell, Vector2i(2, 1), "one cell away now")
-	assert_true(s.hero_dead, "hero right in front: bitten")
-	assert_eq(s.death_cause, "snake", "cause")
-	assert_true(events.has({ "type": "hero_died", "cause": "snake" }), "hero_died")
+	assert_true(not s.hero_dead, "still sliding into its cell: no bite yet")
+	# it finishes sliding in, then the wind-up (STRIKE_TICKS), then the bite
+	var waited := 0
+	while int(_snake(s).data.get("strike", 0)) == 0 and waited < STEP:
+		_ticks(s, 1)
+		waited += 1
+	assert_eq(int(_snake(s).data.get("strike", 0)), SnakeRules.STRIKE_TICKS, "arrived: strike wind-up starts")
+	assert_true(_snake(s).progress == 0, "only once it is fully in its cell")
+	var events := _ticks(s, SnakeRules.STRIKE_TICKS - 1)
+	assert_true(not events.has({ "type": "hero_bitten", "cell": Vector2i(2, 1) }), "wind-up still running")
+	events = _ticks(s, 1)
+	assert_true(events.has({ "type": "hero_bitten", "cell": Vector2i(2, 1) }), "hero still in front: bitten")
+	assert_true(not s.hero_dead, "a bite is not a death (the controller takes a life)")
+	assert_eq(int(_snake(s).data.get("rest", 0)), SnakeRules.REST_TICKS, "the snake rests")
 
 
 func test_hero_stepping_in_front_of_a_snake_is_bitten() -> void:
-	var s := _state("#######\n#--E--#\n#-.-#-#\n#-P-#-#\n#######")
+	var s := _state("#######
+#--E--#
+#-.-#-#
+#-P-#-#
+#######")
 	s.hero.facing = Vector2i.UP
 	_ticks(s, 1, Vector2i.UP)  # snake moves to (2,1) facing left; hero steps into the vines at (2,2)
 	assert_true(not s.hero_dead, "below the snake is not in front of it")
-	s = _state("######\n#---E#\n#-P--#\n######")
+	s = _state("######
+#---E#
+#-P--#
+######")
 	s.hero.facing = Vector2i.UP
 	_ticks(s, 1, Vector2i.UP)  # snake moves to (3,1); hero steps up to (2,1), right in front
-	assert_true(s.hero_dead, "bitten")
+	assert_true(not s.hero_dead, "the snake is still sliding in")
+	var events := _ticks(s, STEP + SnakeRules.STRIKE_TICKS)
+	assert_eq(events.filter(func(e: Dictionary) -> bool: return e["type"] == "hero_bitten").size(), 1, "bitten once after it arrived and wound up")
+
+
+func test_no_second_bite_while_the_snake_rests() -> void:
+	var s := _state("######
+#P--E#
+######")
+	var bites := 0
+	for i in 2 * STEP + SnakeRules.STRIKE_TICKS + SnakeRules.REST_TICKS - 1:
+		for e in _ticks(s, 1):
+			if e["type"] == "hero_bitten":
+				bites += 1
+	assert_eq(bites, 1, "one bite, then 2 s rest")
+	assert_eq(_snake(s).cell, Vector2i(2, 1), "the snake did not jump anywhere")
+	var later := _ticks(s, SnakeRules.STRIKE_TICKS + 12)
+	assert_true(later.any(func(e: Dictionary) -> bool: return e["type"] == "hero_bitten"), "after the rest it strikes again")
+
+
+func test_stepping_away_during_the_wind_up_dodges_the_bite() -> void:
+	var s := _state("#######
+#-P--E#
+#######")
+	for i in 40:
+		_ticks(s, 1)
+		if int(_snake(s).data.get("strike", 0)) > 0:
+			break
+	assert_true(int(_snake(s).data.get("strike", 0)) > 0, "the snake winds up")
+	_ticks(s, 1, LEFT)
+	assert_true(not s.hero_dead, "stepped away: missed")
+	assert_eq(int(_snake(s).data.get("strike", 0)), 0, "strike cancelled")
 
 
 func test_hero_behind_the_snake_is_safe() -> void:
