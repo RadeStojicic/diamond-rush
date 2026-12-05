@@ -1,6 +1,6 @@
 extends Control
 ## In-room HUD: stone bar at the top (portrait, lives, fragments, key diamond, room gems, compass)
-## and a stone pause button bottom right. Art: assets/ui/hud (cut from
+## and stone restart + pause buttons bottom right (restart = the R key). Art: assets/ui/hud (cut from
 ## assets/_docs/hud/hud_mockup.png). Owner: Developer B.
 ## Short messages (message blocks, the snake's lines, hints) go to the stone tablet at the bottom
 ## (MessageTablet). Lives on a CanvasLayer (screen space), so it does not scroll with the camera.
@@ -21,6 +21,8 @@ const HUD_SCALE := 0.75
 const BAR_TOP := 6.0
 ## Gap between the pause button and the screen corner (screen px).
 const BUTTON_MARGIN := Vector2(18, 14)
+## Gap between the restart button and the pause button (unscaled art px).
+const BUTTON_GAP := 14.0
 const PORTRAIT_POS := Vector2(28, 11)
 const HEART_POS: Array[Vector2] = [Vector2(185, 35), Vector2(253, 35), Vector2(321, 35)]
 const FRAGMENT_ICON_POS := Vector2(537, 31)
@@ -65,6 +67,7 @@ var _gems: Array[TextureRect] = []
 var _needle: TextureRect
 var _buttons: Control
 var _pause_button: TextureButton
+var _restart_button: TextureButton
 var _room_banner: Label
 var _notice: Label
 var _notice_tween: Tween
@@ -414,6 +417,23 @@ func _build_buttons() -> void:
 		Input.parse_input_event(release))
 	# in the corner (unscaled px, from the corner)
 	_pause_button.position = -BUTTON_MARGIN / HUD_SCALE - _pause_button.size
+	# restart the room (same as the R key) just left of it
+	_restart_button = _button(corner, "button_restart", func() -> void:
+		_press_anim(_restart_button)
+		_send_action(&"restart_room"))
+	_restart_button.position = _pause_button.position - Vector2(_restart_button.size.x + BUTTON_GAP, 0) \
+		+ Vector2(0, _pause_button.size.y - _restart_button.size.y)
+
+
+## The button does what its key does: a press and a release of `action`.
+func _send_action(action: StringName) -> void:
+	var press := InputEventAction.new()
+	press.action = action
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := InputEventAction.new()
+	release.action = action
+	Input.parse_input_event(release)
 
 
 func _art(file: String, pos: Vector2) -> TextureRect:
