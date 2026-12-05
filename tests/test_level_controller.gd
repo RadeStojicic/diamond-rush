@@ -30,7 +30,10 @@ func test_level_api_after_load() -> void:
 	var expected := LevelLoader.load_level("room1").state
 	assert_eq(level.last_error, "", "no load error")
 	assert_eq(level.get_hero_cell(), expected.hero.cell, "hero cell")
-	assert_eq(level.get_diamonds(), Vector2i(0, expected.diamonds_total), "diamonds")
+	assert_eq(level.get_diamonds(), Vector2i(0, expected.needed()), "diamonds: collected, needed")
+	assert_eq(level.get_fragments_needed(), expected.needed(), "fragments needed")
+	assert_eq(level.get_lives(), SimTypes.LIVES, "full lives")
+	assert_true(not level.has_key(), "no key yet")
 	assert_eq(level.cell_to_global(Vector2i(2, 3)), Vector2(2.5, 3.5) * Consts.TILE, "cell_to_global")
 	assert_eq(level.get_room_container(), level.get_node("World"), "room container")
 	assert_true(level.get_hero_node() is AnimatedSprite2D, "hero node")

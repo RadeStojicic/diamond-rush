@@ -15,6 +15,8 @@ extends RefCounted
 ## Runs after the hero each tick, in object-id order (deterministic).
 
 const C := preload("res://scripts/autoload/consts.gd")
+## Rounding slack for the touch test.
+const BITE_EPSILON := 0.0001
 ## Wind-up of a strike (0.25 s at 20 ticks/s).
 const STRIKE_TICKS := 5
 ## After a bite the snake does not strike for 2 s.
@@ -74,6 +76,22 @@ static func _strike(state: SimState, snake: SimObject) -> bool:
 		snake.data["strike"] = left
 		return false
 	return true
+
+
+## Touch test for an enemy patrolling along `enemy.dir` (ice bats up and down; snakes strike
+## instead, see bites()), one cell per `step_ticks`: in line with the hero (less than half a cell
+## across), and its front has reached the hero's cell or the two overlap.
+static func touches(state: SimState, enemy: SimObject, step_ticks: int) -> bool:
+	var hero := state.hero
+	var h := Vector2(hero.cell) - Vector2(hero.dir) * (float(hero.progress) / C.STEP_TICKS)
+	var e := Vector2(enemy.cell) - Vector2(enemy.dir) * (float(enemy.progress) / step_ticks)
+	var axis := Vector2(enemy.dir.abs()) if enemy.dir != Vector2i.ZERO else Vector2.RIGHT
+	var across := Vector2(axis.y, axis.x)
+	if absf((h - e).dot(across)) >= 0.5:
+		return false
+	var along := (h - e).dot(axis)
+	var ahead := (h - e).dot(Vector2(enemy.dir))  # how far the hero is in front of it
+	return absf(along) < 0.5 or (ahead >= 0.0 and ahead <= 1.0 + BITE_EPSILON)
 
 
 ## Cells a snake can walk into (the hero's cell counts as open: walking into the hero bites).

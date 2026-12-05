@@ -1,0 +1,7 @@
+{
+  "theme": "ice",
+  "fragments_needed": 15,
+  "messages": [
+    { "x": 15, "y": 1, "id": "r2_msg_saved", "style": "paper" }
+  ]
+}

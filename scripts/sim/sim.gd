@@ -3,7 +3,7 @@ extends RefCounted
 ## One simulation tick (20 Hz). Pure: changes the SimState and returns events, never touches nodes.
 ##
 ## Fixed rule order: objects (gravity), then the hero (movement, then the hold timer),
-## then snakes. Once the hero is dead the sim is frozen until the controller rewinds.
+## then icicles, snakes and ice bats. Once the hero is dead the sim is frozen until the controller rewinds.
 ##
 ## Events are Dictionaries with a "type" named after the EventBus signal they become:
 ##   { type: "hero_moved",  from: Vector2i, to: Vector2i }
@@ -14,8 +14,9 @@ extends RefCounted
 ##   { type: "exit_opened", cell: Vector2i }       (one per exit tile)
 ##   { type: "room_completed" }                    (controller adds the room id)
 ##   { type: "object_landed", cell: Vector2i, kind: SimTypes.Kind }
-##   { type: "hero_died",   cause: String }        ("crushed" | "snake")
-##   { type: "hero_bitten", cell: Vector2i }       (SnakeRules: costs a life, not a death)
+##   { type: "hero_died",   cause: String }        ("crushed" | "snake" | "water"; bat, icicle only as the last heart)
+##   { type: "hero_bitten", cell: Vector2i, cause? }  (snake, bat or icicle: costs a life, not a
+##                                                 death; cause "bat" / "icicle", none = snake)
 ##   { type: "snake_killed", cell: Vector2i }
 ##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
 ##   { type: "ice_broken",  cell: Vector2i }       (top-left cell of the 2×2 ice block)
@@ -28,6 +29,8 @@ extends RefCounted
 ##   friend snake (FriendRules): friend_freed, friend_crack, door_opening, door_opened,
 ##     door_slammed, escape_started, friend_cut, friend_bite, hidden_chest_revealed (all with cell)
 ##   { type: "water_rose", row: int }            (WaterRules; hero_died cause "water")
+##   room 2: thin_ice_cracked, thin_ice_broken (HeroRules), icicle_shaking, icicle_shattered,
+##     hole_filled (IcicleRules, GravityRules), bat_killed (all with cell)
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 ## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 
@@ -40,7 +43,9 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	GravityRules.tick(state, events)
 	HeroRules.tick(state, input, events)
 	HeroRules.update_hold(state, events)
+	IcicleRules.tick(state, events)
 	SnakeRules.tick(state, events)
+	BatRules.tick(state, events)
 	FriendRules.tick(state, events)
 	WaterRules.tick(state, events)
 	RotationRules.update(state, events)

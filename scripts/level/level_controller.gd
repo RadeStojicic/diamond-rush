@@ -24,6 +24,13 @@ signal escape_finished()
 ## Story lines to show one after another; the sim waits until dialog_finished() is called.
 ## With use_builtin_dialog the level shows them itself (placeholder panel).
 signal dialog_requested(lines: PackedStringArray)
+## Room 2 (ice) signals for Developer B's sounds and effects, level-local like the ones above.
+signal thin_ice_cracked(cell: Vector2i)
+signal thin_ice_broken(cell: Vector2i)
+signal icicle_shaking(cell: Vector2i)
+signal icicle_shattered(cell: Vector2i)
+signal hole_filled(cell: Vector2i)
+signal bat_killed(cell: Vector2i)
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
@@ -248,11 +255,26 @@ func is_input_enabled() -> bool:
 	return _input_enabled
 
 
-## (collected, total)
+## (collected, needed): needed = what the gate wants (15 fragments in room 1; every diamond in a
+## room without "fragments_needed"). The same total diamond_collected reports.
 func get_diamonds() -> Vector2i:
 	if state == null:
 		return Vector2i.ZERO
-	return Vector2i(state.diamonds_collected, state.diamonds_total)
+	return Vector2i(state.diamonds_collected, state.needed())
+
+
+func get_fragments_needed() -> int:
+	return state.needed() if state != null else 0
+
+
+## Lives left in this room (3 after loading; lives_changed reports every change).
+func get_lives() -> int:
+	return lives
+
+
+## The room's key diamond (blue chest) is taken. Rooms without one: false.
+func has_key() -> bool:
+	return state != null and state.has_key
 
 
 ## Same as the R key: back to the state the level was loaded in.
@@ -683,7 +705,8 @@ func _emit(events: Array[Dictionary]) -> void:
 					_world.show_splash(state.hero.cell)
 				EventBus.hero_died.emit(e["cause"])
 			"hero_bitten":
-				# A snake bite costs a life but is not a death (no rewind); the snake rests 2 s.
+				# A snake/bat bite or an icicle costs a life but is not a death (no rewind); the snake or
+				# bat rests 2 s.
 				# The last life: a real death (game over, the room starts again).
 				lives -= 1
 				lives_changed.emit(lives)
@@ -691,9 +714,9 @@ func _emit(events: Array[Dictionary]) -> void:
 				_world.show_hero_hurt(SnakeRules.REST_TICKS * Consts.TICK)
 				if lives <= 0:
 					state.hero_dead = true
-					state.death_cause = "snake"
+					state.death_cause = e.get("cause", "snake")
 					_death_timer = Consts.DEATH_FX_TIME
-					EventBus.hero_died.emit("snake")
+					EventBus.hero_died.emit(state.death_cause)
 			"key_collected":
 				_lock_time = CHEST_LOCK_TIME
 				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
@@ -753,6 +776,22 @@ func _emit(events: Array[Dictionary]) -> void:
 				_rot_time = Consts.ROT_WARN_TIME
 				_camera.shake(ROT_SHAKE_PX, Consts.ROT_WARN_TIME)
 				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
+			"thin_ice_cracked":
+				thin_ice_cracked.emit(e["cell"])
+			"thin_ice_broken":
+				_world.show_ice_shards(e["cell"])
+				thin_ice_broken.emit(e["cell"])
+			"icicle_shaking":
+				icicle_shaking.emit(e["cell"])
+			"icicle_shattered":
+				_world.show_ice_shards(e["cell"])
+				icicle_shattered.emit(e["cell"])
+			"hole_filled":
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+				hole_filled.emit(e["cell"])
+			"bat_killed":
+				_world.show_ice_shards(e["cell"])
+				bat_killed.emit(e["cell"])
 			_:
 				push_warning("unhandled sim event: %s" % e)
 

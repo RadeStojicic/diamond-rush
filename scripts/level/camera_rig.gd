@@ -4,9 +4,9 @@ extends Camera2D
 ## and centres levels that are smaller than the view. Positions are in Level-local pixels.
 ## One tile is always Consts.TILE level pixels; the camera zoom then enlarges the world on screen.
 
-## Camera zoom. Room 1 Developer guide: about 27x15 tiles on 1280x720 = zoom 1 with 48 px tiles
-## (Sync 1 had 1.5, about 17x10 tiles).
-@export var zoom_level := 1.0
+## Camera zoom. Room 1 Developer guide: about 27x15 tiles on 1280x720 = zoom 1 with 48 px tiles;
+## 1.9 (about 14x8 tiles) after playtest: close to the hero (Sync 1 had 1.5, about 17x10 tiles).
+@export var zoom_level := 1.9
 ## Part of the view (per axis) the target can move inside without the camera following.
 @export var dead_zone := Vector2(0.2, 0.2)
 

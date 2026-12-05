@@ -28,11 +28,15 @@ const REVEAL_TIME := 0.45
 const GRIP_PX := 10.0
 ## Alpha above which a pixel counts as visible when pictures are put edge to edge.
 const VISIBLE_ALPHA := 0.5
-## Snakes are drawn clearly longer than a cell (almost two cells wide, a bit taller), the tail
-## trailing into the cell behind, the head at the front of their own cell.
-const SNAKE_LENGTH := Vector2(1.8, 1.25)
+## Snake picture size in cells: one cell, so what you see is what bites (it was 1.8 x 1.25).
+const SNAKE_LENGTH := Vector2(1.0, 1.0)
 ## Chest opening frame (guide: closed -> opening 0.1 s -> open).
 const CHEST_OPENING_TIME := 0.1
+## Ice shards when thin ice breaks or an icicle shatters.
+const ICE_SHARDS := 7
+const ICE_SHARD_TIME := 0.45
+## A shaking icicle swaps between its two pictures this often (seconds).
+const ICICLE_SHAKE_SWAP := 0.06
 ## The blue main chest gets a faint blue tint so it stands out from the fragment chests.
 const MAIN_CHEST_TINT := Color(0.88, 0.95, 1.15)
 ## Hero tint when the water is in the row right under him (README_WATER warning).
@@ -83,6 +87,8 @@ var _gate_hint: Label = null
 var _last_state: SimState = null
 ## Opaque part of each picture (texture -> used rect), to put pictures edge to edge.
 var _used_rects: Dictionary[Texture2D, Rect2] = {}
+## Background colour from the scene (themes without their own colour keep it).
+var _scene_background := Color.TRANSPARENT
 ## Hero blinks red until this time (s, Time.get_ticks_msec) after a snake bite.
 var _hurt_until := 0.0
 ## Plates outside their chamber (SimState.plates) drawn with the plate art: cell -> sprite.
@@ -125,6 +131,9 @@ func rebuild(state: SimState) -> void:
 		fx.queue_free()
 	_gate_hint = null
 	_set_art(ThemeArt.for_theme(state.theme))
+	if _scene_background == Color.TRANSPARENT:
+		_scene_background = _background.color
+	_background.color = ThemeArt.BACKGROUNDS.get(state.theme, _scene_background)
 	_build_plates(state)
 	_water.setup(_art, state)
 	_friend.setup(_art)
@@ -175,7 +184,8 @@ func gate_center() -> Variant:
 
 
 ## Which picture a terrain cell shows: "wall", "wall_note", "wall_top", "bush", "secret",
-## "secret_top", "wall_message_paper", "wall_message_sign" or "" (tests, debug).
+## "secret_top", "wall_message_paper", "wall_message_sign", "thin_ice", "thin_ice_cracked", "ice_hole",
+## "frozen" or "" (tests, debug).
 func terrain_tile_name(cell: Vector2i) -> String:
 	var source := _terrain.get_cell_source_id(cell)
 	if source == -1:
@@ -183,6 +193,15 @@ func terrain_tile_name(cell: Vector2i) -> String:
 	var col := _terrain.get_cell_atlas_coords(cell).x
 	if source == ThemeArt.SRC_TALL:
 		return "secret_top" if col == ThemeArt.COL_SECRET_TOP else "wall_top"
+	match col:
+		ThemeArt.COL_THIN_ICE:
+			return "thin_ice"
+		ThemeArt.COL_THIN_CRACKED:
+			return "thin_ice_cracked"
+		ThemeArt.COL_ICE_HOLE:
+			return "ice_hole"
+		ThemeArt.COL_FROZEN:
+			return "frozen"
 	if col == ThemeArt.COL_MSG_PAPER:
 		return "wall_message_paper"
 	if col == ThemeArt.COL_MSG_SIGN:
@@ -222,6 +241,23 @@ func show_squashed_snake(cell: Vector2i) -> void:
 	tween.tween_callback(sprite.queue_free)
 
 
+## One-off: small ice shards burst from a cell and fade (thin ice broken, icicle shattered, bat
+## killed). Placeholder until the designer's shard art.
+func show_ice_shards(cell: Vector2i) -> void:
+	var centre := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	for i in ICE_SHARDS:
+		var shard := Polygon2D.new()
+		var size := randf_range(2.5, 5.0)
+		shard.polygon = PackedVector2Array([Vector2(0, -size), Vector2(size * 0.6, 0), Vector2(0, size), Vector2(-size * 0.6, 0)])
+		shard.color = Color(0.8, 0.92, 1.0).lerp(Color(0.5, 0.7, 0.95), randf())
+		shard.position = centre + Vector2(randf_range(-8, 8), randf_range(-8, 8))
+		shard.rotation = randf() * TAU
+		_overlay.add_child(shard)
+		var away := Vector2.from_angle(TAU * (i + randf() * 0.5) / ICE_SHARDS) * randf_range(14, 26)
+		var tween := shard.create_tween().set_parallel()
+		tween.tween_property(shard, "position", shard.position + away + Vector2(0, 10), ICE_SHARD_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.tween_property(shard, "modulate:a", 0.0, ICE_SHARD_TIME).set_ease(Tween.EASE_IN)
+		tween.chain().tween_callback(shard.queue_free)
 ## Shows `frame` (0 off, 1..3 glow) on the plates of `chamber` and "off" on the others.
 func set_plate_frame(chamber: int, frame: int) -> void:
 	if _plate_frames.is_empty() or _last_state == null:
@@ -650,6 +686,14 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 		SimTypes.Terrain.DIRT:
 			var bush := ThemeArt.COL_BUSH + ThemeArt.variant(cell.x, cell.y, ThemeArt.BUSH_VARIANTS)
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(bush, 0))
+		SimTypes.Terrain.THIN_ICE:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_THIN_ICE, 0))
+		SimTypes.Terrain.THIN_ICE_CRACKED, SimTypes.Terrain.ESCAPE_ICE:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_THIN_CRACKED, 0))
+		SimTypes.Terrain.ICE_HOLE:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_ICE_HOLE, 0))
+		SimTypes.Terrain.FROZEN:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_FROZEN, 0))
 		_:
 			_terrain.erase_cell(cell)
 
@@ -703,7 +747,15 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 		var t := Time.get_ticks_msec() / 1000.0
 		var seed_offset := fposmod(obj.id * 0.618, 1.0)
 		var top_left: Vector2
-		if obj.kind == SimTypes.Kind.SNAKE:
+		if obj.kind == SimTypes.Kind.BAT:
+			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, BatRules.STEP_TICKS)
+		elif obj.kind == SimTypes.Kind.ICICLE:
+			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, IcicleRules.FALL_TICKS)
+			var shaking: bool = IcicleRules.is_shaking(obj) and _art.icicle_frames.size() > 1
+			sprite.texture = _art.icicle_frames[int(t / ICICLE_SHAKE_SWAP) % 2 if shaking else 0]
+			if shaking:
+				top_left.x += sin(t * 70.0) * 1.5
+		elif obj.kind == SimTypes.Kind.SNAKE:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
 			sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
@@ -724,6 +776,8 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 				sprite.rotation = top_left.x * ROLL_RADIANS_PER_PX
 			SimTypes.Kind.CHEST_GOLD, SimTypes.Kind.CHEST_BLUE:
 				_set_chest_texture(sprite, obj)
+			SimTypes.Kind.BAT:
+				sprite.texture = _art.bat_frame(t, seed_offset)
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
 			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
@@ -809,6 +863,12 @@ func _make_object_sprite(obj: SimObject) -> Sprite2D:
 			sprite.centered = true
 			_set_chest_texture(sprite, obj)
 			return sprite
+		SimTypes.Kind.ICICLE:
+			sprite.texture = _art.icicle_frames[0]
+			scale = float(Consts.TILE) / sprite.texture.get_width()
+		SimTypes.Kind.BAT:
+			sprite.texture = _art.bat_frames[0]
+			scale = float(Consts.TILE) / sprite.texture.get_width()
 		_:
 			sprite.texture = PlaceholderArt.object_texture(obj.kind)
 	sprite.scale = Vector2.ONE * scale
