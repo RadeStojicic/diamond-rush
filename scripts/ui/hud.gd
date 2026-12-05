@@ -32,7 +32,9 @@ const FRAGMENT_BOX := Rect2(596, 51, 93, 29)
 const KEY_CENTER := Vector2(735.5, 66.5)
 const KEY_SIZE := 68.0
 const GEM_POS: Array[Vector2] = [Vector2(978, 48), Vector2(1020, 48), Vector2(1064, 48)]
-const GEM_FILES: Array[String] = ["gem_green", "gem_blue", "gem_purple"]
+## One gem per room in the room's colour: green jungle, blue ice, yellow tomb (the blue and yellow
+## are made from gem_green by make_room_gems.py, so all three have the same cut).
+const GEM_FILES: Array[String] = ["gem_green", "gem_room_blue", "gem_room_yellow"]
 const NEEDLE_POS := Vector2(1160, 40)
 ## Seconds from key_collected until the diamond's flight reaches the bar (lift + hold + flight).
 const KEY_ARRIVAL := 1.9

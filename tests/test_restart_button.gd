@@ -1,5 +1,6 @@
 extends TestCase
-## The stone restart button bottom right, next to pause: one click = the R key (the room from its start).
+## HUD bottom right and top: the stone restart button next to pause (one click = the R key, the
+## room from its start), and the room gems in the rooms' colours.
 
 const MAIN := preload("res://scenes/main.tscn")
 
@@ -39,3 +40,20 @@ func test_the_pause_menu_has_no_restart_any_more() -> void:
 	assert_eq(texts, [Texts.t("pause_resume"), Texts.t("pause_settings"), Texts.t("pause_main_menu")] as Array[String], "RESUME, SETTINGS, MAIN MENU")
 	pause.get_parent().remove_child(pause)
 	pause.free()
+
+
+func test_the_room_gems_are_green_blue_yellow() -> void:
+	var main: Node = MAIN.instantiate()
+	main.play_intro = false
+	Engine.get_main_loop().root.add_child(main)
+	var gems: Array = main._hud._gems
+	assert_eq(gems.size(), 3, "three rooms, three gems")
+	var hues: Array[float] = []
+	for g: TextureRect in gems:
+		assert_true(g.texture != null, "gem art")
+		hues.append(UiKit.main_colour(g.texture.get_image()).h)
+	assert_true(hues[0] > 0.25 and hues[0] < 0.45, "first green (%.2f)" % hues[0])
+	assert_true(hues[1] > 0.5 and hues[1] < 0.65, "second blue (%.2f)" % hues[1])
+	assert_true(hues[2] > 0.1 and hues[2] < 0.18, "third yellow (%.2f)" % hues[2])
+	main.get_parent().remove_child(main)
+	main.free()
