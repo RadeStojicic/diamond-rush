@@ -40,7 +40,14 @@ const COL_THIN_ICE := COL_MSG_SIGN + 1
 const COL_THIN_CRACKED := COL_THIN_ICE + 1
 const COL_ICE_HOLE := COL_THIN_CRACKED + 1
 const COL_FROZEN := COL_ICE_HOLE + 1
+## The escape path (walkable): a see-through ice sheet over the floor, no cracks.
+const COL_ESCAPE_ICE := COL_FROZEN + 1
+## Thin ice while the hero breaks it: crack stage 1 (COL_THIN_CRACKED), 2, 3 (HeroRules.crack_stage).
+const COL_THIN_CRACK_2 := COL_ESCAPE_ICE + 1
+const COL_THIN_CRACK_3 := COL_THIN_CRACK_2 + 1
+const CRACK_STAGE_COLUMNS: Array[int] = [COL_THIN_CRACKED, COL_THIN_CRACK_2, COL_THIN_CRACK_3]
 const COL_SECRET_TOP := TALL_VARIANTS
+const SHEET_ALPHA := 0.45
 ## How dark the crack is (1 = invisible). Players should be able to spot it, barely.
 const CRACK_SHADE := 0.62
 const FLOOR_VARIANTS := 2
@@ -196,9 +203,13 @@ func _build(p_theme: String) -> void:
 	square.append(_tile_image("wall_message_sign", sign_fallback))
 	var thin := _theme_image("thin_ice", plain_tile(Color(0.45, 0.6, 0.75)))
 	square.append(thin)
-	square.append(_theme_image("thin_ice_cracked", cracked_copy(thin, 0)))
+	var thin_cracked := _theme_image("thin_ice_cracked", cracked_copy(thin, 0))
+	square.append(thin_cracked)
 	square.append(_theme_image("thin_ice_hole", plain_tile(Color(0.03, 0.05, 0.1))))
 	square.append(_theme_image("old_hero_in_ice", plain_tile(Color(0.6, 0.75, 0.9))))
+	square.append(ice_sheet(_theme_image("ice_floor_1", plain_tile(Color(0.05, 0.08, 0.14))), thin))
+	square.append(_theme_image("thin_ice_crack_2", thin_cracked))
+	square.append(_theme_image("thin_ice_crack_3", thin_cracked))
 	tops.append(cracked_copy(tops[0], TALL_RISE))
 	_add_strip(terrain_set, SRC_SQUARE, square, Vector2i(SOURCE, SOURCE), 0)
 	_add_strip(terrain_set, SRC_TALL, tops, Vector2i(SOURCE, SOURCE + TALL_RISE), TALL_RISE / 2)
@@ -437,6 +448,22 @@ static func _load(path: String) -> Texture2D:
 
 
 ## A copy of a wall picture with a thin jagged crack (2x2 px art pixels), `top` px below its top.
+## `floor` with `ice` laid over it at SHEET_ALPHA: clear ice you can walk on (escape path).
+static func ice_sheet(floor: Image, ice: Image) -> Image:
+	var out := floor.duplicate() as Image
+	if out.is_compressed():
+		out.decompress()
+	out.convert(Image.FORMAT_RGBA8)
+	var top := ice.duplicate() as Image
+	top.convert(Image.FORMAT_RGBA8)
+	if top.get_size() != out.get_size():
+		top.resize(out.get_width(), out.get_height(), Image.INTERPOLATE_NEAREST)
+	for y in out.get_height():
+		for x in out.get_width():
+			out.set_pixel(x, y, out.get_pixel(x, y).lerp(top.get_pixel(x, y), SHEET_ALPHA))
+	return out
+
+
 static func cracked_copy(img: Image, top: int) -> Image:
 	var copy := img.duplicate() as Image
 	if copy.is_compressed():

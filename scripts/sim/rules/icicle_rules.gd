@@ -6,6 +6,7 @@ extends RefCounted
 ## - Trigger: the hero is in the same column below it, at most TRIGGER_RANGE cells, and every cell
 ##   between them is open (no wall, snow drift, thin ice or object in between).
 ## - Then it shakes SHAKE_TICKS (0.5 s), then falls one cell per FALL_TICKS (twice a boulder's speed).
+## - Walking into a hanging icicle (halfway into its cell) shatters it and costs one heart too.
 ## - Falling into the hero's cell (or the hero stepping into a falling icicle) shatters it and costs
 ##   him one heart, like a snake bite (hero_bitten, cause "icicle"; the last heart is a real death).
 ## - Falling onto a bat kills the bat (bat_killed); onto a hole fills it (hole_filled, floor again);
@@ -14,6 +15,8 @@ extends RefCounted
 ##
 ## Icicle state lives in SimObject fields: wait = shake ticks left, fall_count > 0 = falling,
 ## progress = ticks left of the current fall step, dir = DOWN while falling.
+
+const C := preload("res://scripts/autoload/consts.gd")
 
 const TRIGGER_RANGE := 6
 const SHAKE_TICKS := 10
@@ -57,7 +60,10 @@ static func should_fall(state: SimState, icicle: SimObject) -> bool:
 
 static func _update(state: SimState, icicle: SimObject, events: Array[Dictionary]) -> void:
 	if not is_falling(icicle):
-		if is_shaking(icicle):
+		if _hero_walks_into(state, icicle):
+			_shatter(state, icicle, events)
+			_hit_hero(state, events)
+		elif is_shaking(icicle):
 			icicle.wait -= 1
 			if icicle.wait == 0:
 				icicle.fall_count = 1  # starts falling now
@@ -72,6 +78,11 @@ static func _update(state: SimState, icicle: SimObject, events: Array[Dictionary
 	icicle.progress -= 1
 	if icicle.progress <= 0:
 		_fall_step(state, icicle, events)
+
+
+## The hero is at least halfway into a hanging icicle's cell (drawn touching it).
+static func _hero_walks_into(state: SimState, icicle: SimObject) -> bool:
+	return state.hero.cell == icicle.cell and state.hero.progress * 2 <= C.STEP_TICKS
 
 
 ## Something got into the falling icicle's cell (the hero stepped in, a bat flew in).

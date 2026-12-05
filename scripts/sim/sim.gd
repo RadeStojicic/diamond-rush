@@ -30,7 +30,9 @@ extends RefCounted
 ##     door_slammed, escape_started, friend_cut, friend_bite, hidden_chest_revealed (all with cell)
 ##   { type: "water_rose", row: int }            (WaterRules; hero_died cause "water")
 ##   room 2: thin_ice_cracked, thin_ice_broken (HeroRules), icicle_shaking, icicle_shattered,
-##     hole_filled (IcicleRules, GravityRules), bat_killed (all with cell)
+##     hole_filled (IcicleRules, GravityRules), bat_killed, ice_escape_started, ice_escape_cracked,
+##     ice_hole_opened, ice_escape_finished, frozen_hero_found (IceEscapeRules; all with cell);
+##     hero_died cause "fall" (the escape's hole opened under him)
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 ## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 
@@ -48,5 +50,6 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	BatRules.tick(state, events)
 	FriendRules.tick(state, events)
 	WaterRules.tick(state, events)
+	IceEscapeRules.tick(state, events)
 	RotationRules.update(state, events)
 	return events

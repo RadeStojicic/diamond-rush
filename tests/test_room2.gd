@@ -74,32 +74,74 @@ func _ticks(s: SimState, n: int, dir: Vector2i = Vector2i.ZERO) -> Array[String]
 	return types
 
 
-func _events(s: SimState, n: int) -> Array[Dictionary]:
+func _events(s: SimState, n: int, dir: Vector2i = Vector2i.ZERO) -> Array[Dictionary]:
 	var all: Array[Dictionary] = []
 	for i in n:
-		all.append_array(Sim.tick(s, SimInput.new()))
+		all.append_array(Sim.tick(s, SimInput.new(dir)))
 	return all
 
 
 func test_thin_ice_cracks_on_touch_and_breaks_after_a_short_push() -> void:
 	var s := _parse("#####\n#PT-#\n#####")
-	var events := _ticks(s, 1, Vector2i.RIGHT)
+	var events := _hold_into(s, 1)
 	assert_eq(s.get_terrain(Vector2i(2, 1)), SimTypes.Terrain.THIN_ICE_CRACKED, "cracked at the first touch")
 	assert_true(events.has("thin_ice_cracked"), "thin_ice_cracked")
 	assert_eq(s.hero.cell, Vector2i(1, 1), "still blocked")
-	events = _ticks(s, HeroRules.ICE_BREAK_TICKS - 1, Vector2i.RIGHT)
-	assert_true(events.has("thin_ice_broken"), "broken after ICE_BREAK_TICKS (0.2 s)")
+	events = _hold_into(s, HeroRules.ICE_BREAK_TICKS - 2)
+	assert_true(not events.has("thin_ice_broken"), "not yet")
+	events = _hold_into(s, 1)
+	assert_true(events.has("thin_ice_broken"), "broken after holding ICE_BREAK_TICKS (0.3 s)")
 	assert_eq(s.get_terrain(Vector2i(2, 1)), SimTypes.Terrain.NONE, "open floor now")
 	assert_eq(s.hero.cell, Vector2i(2, 1), "and the hero walks in")
+	assert_true(s.ice_damage.is_empty(), "nothing left to remember")
 
 
-func test_letting_go_of_thin_ice_starts_the_push_again() -> void:
+func test_the_crack_grows_through_three_stages_while_holding() -> void:
 	var s := _parse("#####\n#PT-#\n#####")
-	_ticks(s, HeroRules.ICE_BREAK_TICKS - 1, Vector2i.RIGHT)
-	_ticks(s, 1)
-	_ticks(s, HeroRules.ICE_BREAK_TICKS - 1, Vector2i.RIGHT)
-	assert_eq(s.get_terrain(Vector2i(2, 1)), SimTypes.Terrain.THIN_ICE_CRACKED, "not broken: the push was interrupted")
+	var ice := Vector2i(2, 1)
+	assert_eq(HeroRules.crack_stage(s, ice), 0, "whole")
+	var stages: Array[int] = []
+	for i in HeroRules.ICE_BREAK_TICKS - 1:
+		_hold_into(s, 1)
+		stages.append(HeroRules.crack_stage(s, ice))
+	assert_eq(stages, [1, 1, 2, 2, 3] as Array[int], "cracked, then the two bigger cracks")
+	assert_eq(HeroRules.crack_stage(s, Vector2i(3, 1)), 0, "not thin ice")
 
+
+func test_letting_go_keeps_the_crack() -> void:
+	var s := _parse("#####\n#PT-#\n#####")
+	_hold_into(s, 3)
+	assert_eq(HeroRules.crack_stage(s, Vector2i(2, 1)), 2, "half broken")
+	_ticks(s, 40)
+	assert_eq(HeroRules.crack_stage(s, Vector2i(2, 1)), 2, "still half broken after letting go")
+	var events := _hold_into(s, HeroRules.ICE_BREAK_TICKS - 3)
+	assert_true(events.has("thin_ice_broken"), "only the rest of the push is needed")
+
+
+func test_each_tap_cracks_it_one_stage_further() -> void:
+	var s := _parse("#####\n#PT-#\n#####")
+	var ice := Vector2i(2, 1)
+	_tap(s, Vector2i.RIGHT)
+	assert_eq(HeroRules.crack_stage(s, ice), 1, "one tap: cracked")
+	_tap(s, Vector2i.RIGHT)
+	assert_eq(HeroRules.crack_stage(s, ice), 2, "two taps: the bigger crack, kept")
+	_tap(s, Vector2i.RIGHT)
+	assert_eq(s.get_terrain(ice), SimTypes.Terrain.NONE, "three taps: broken")
+
+
+## Holds RIGHT for `n` ticks without a fresh press (the key stays down).
+func _hold_into(s: SimState, n: int) -> Array[String]:
+	var types: Array[String] = []
+	for i in n:
+		for e in Sim.tick(s, SimInput.new(Vector2i.RIGHT)):
+			types.append(e["type"])
+	return types
+
+
+## A quick tap: pressed and released within one tick, then a few idle ticks.
+func _tap(s: SimState, dir: Vector2i) -> void:
+	Sim.tick(s, SimInput.new(Vector2i.ZERO, dir))
+	_ticks(s, 5)
 
 func test_thin_ice_holds_objects_up() -> void:
 	var s := _parse("#####\n#PO-#\n#-T-#\n#####")
@@ -161,6 +203,16 @@ func test_stepping_away_while_it_shakes_is_safe() -> void:
 	assert_eq(s.count_objects(SimTypes.Kind.ICICLE), 0, "gone for good")
 
 
+func test_walking_into_a_hanging_icicle_costs_a_heart() -> void:
+	var s := _parse("######\n#P-V-#\n######")
+	var types := _ticks(s, 1, Vector2i.RIGHT)
+	assert_true(not types.has("hero_bitten"), "one cell away: no hit")
+	var events := _events(s, 2 * Consts.STEP_TICKS, Vector2i.RIGHT)
+	assert_true(events.has({ "type": "hero_bitten", "cell": Vector2i(3, 1), "cause": "icicle" }), "walked into it: one heart")
+	assert_true(not s.hero_dead, "not a death")
+	assert_eq(s.count_objects(SimTypes.Kind.ICICLE), 0, "it shattered")
+
+
 func test_icicle_line_is_blocked_by_walls_snow_and_thin_ice() -> void:
 	for between in ["#", ".", "T"]:
 		var s := _parse("#####\n#-V-#\n#-%s-#\n#-P-#\n#####" % between)
@@ -197,3 +249,76 @@ func test_falling_boulder_kills_a_bat() -> void:
 	s.set_terrain(Vector2i(2, 2), SimTypes.Terrain.NONE)
 	var types := _ticks(s, 6)
 	assert_true(types.has("bat_killed"), "bat_killed")
+
+# ---- red-diamond escape, frozen old hero ----
+
+func _hold(s: SimState, dir: Vector2i, ticks: int) -> Array[String]:
+	var types: Array[String] = []
+	for i in ticks:
+		for e in Sim.tick(s, SimInput.new(dir)):
+			types.append(e["type"])
+	return types
+
+
+func test_escape_path_runs_up_the_shaft_and_left_to_the_last_chamber() -> void:
+	var s := _load()
+	assert_eq(s.ice_path.size(), 22, "22 escape cells")
+	assert_eq(s.ice_path[0], Vector2i(33, 10), "starts at the bottom of the shaft")
+	assert_eq(s.ice_path[7], Vector2i(33, 3), "up to row 3")
+	assert_eq(s.ice_path[-1], Vector2i(19, 3), "then left to the chamber")
+	assert_eq(s.ice_chamber, Rect2i(13, 1, 7, 4), "last chamber")
+
+
+func test_escape_needs_the_red_diamond() -> void:
+	var s := _load()
+	s.hero.cell = Vector2i(33, 11)
+	s.set_terrain(Vector2i(33, 11), SimTypes.Terrain.NONE)
+	var types := _hold(s, Vector2i.UP, 3 * Consts.STEP_TICKS)
+	assert_true(not types.has("ice_escape_started"), "no red diamond: the path is just floor")
+	assert_eq(s.get_terrain(Vector2i(33, 10)), SimTypes.Terrain.ESCAPE_ICE, "untouched")
+
+
+func _armed_at_the_shaft() -> SimState:
+	var s := _load()
+	s.has_key = true
+	s.hero.cell = Vector2i(33, 11)
+	s.set_terrain(Vector2i(33, 11), SimTypes.Terrain.NONE)
+	_ticks(s, 1)
+	return s
+
+
+func test_the_ice_breaks_behind_the_running_hero() -> void:
+	var s := _armed_at_the_shaft()
+	assert_eq(s.ice_escape, IceEscapeRules.ARMED, "armed by the red diamond")
+	var types := _hold(s, Vector2i.UP, 1)
+	assert_true(types.has("ice_escape_started"), "starts when he steps onto the path")
+	types = _hold(s, Vector2i.UP, 7 * Consts.STEP_TICKS)
+	assert_eq(s.hero.cell, Vector2i(33, 3), "ran up the shaft")
+	assert_true(types.has("ice_hole_opened"), "holes behind him")
+	assert_eq(s.get_terrain(Vector2i(33, 10)), SimTypes.Terrain.ICE_HOLE, "the start is a hole now")
+	assert_true(not s.hero_dead, "faster than the front")
+	assert_true(not HeroRules.can_enter(s, Vector2i(33, 10)), "no way back")
+	_hold(s, Vector2i.LEFT, 14 * Consts.STEP_TICKS + 2)
+	assert_eq(s.ice_escape, IceEscapeRules.DONE, "reached the last chamber: over")
+	var front := s.ice_front
+	_ticks(s, 3 * s.ice_ticks)
+	assert_eq(s.ice_front, front, "the front stopped")
+
+
+func test_standing_still_on_the_path_falls_in() -> void:
+	var s := _armed_at_the_shaft()
+	_hold(s, Vector2i.UP, 1)
+	var types := _ticks(s, 3 * s.ice_ticks)
+	assert_true(s.hero_dead, "the hole opened under him")
+	assert_eq(s.death_cause, "fall", "cause")
+	assert_true(types.has("hero_died"), "hero_died")
+
+
+func test_frozen_old_hero_is_found_once() -> void:
+	var s := _load()
+	s.hero.cell = Vector2i(14, 2)
+	var types := _ticks(s, 2)
+	assert_eq(types.count("frozen_hero_found"), 1, "found once")
+	types = _ticks(s, 5)
+	assert_true(not types.has("frozen_hero_found"), "not again")
+	assert_true(s.duplicate_deep().frozen_found, "kept in undo snapshots")

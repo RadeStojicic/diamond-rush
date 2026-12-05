@@ -35,6 +35,10 @@ const CHEST_OPENING_TIME := 0.1
 ## Ice shards when thin ice breaks or an icicle shatters.
 const ICE_SHARDS := 7
 const ICE_SHARD_TIME := 0.45
+const ICE_CHIPS := 3
+## Thin ice breaking open: more and bigger shards than an icicle.
+const ICE_BREAK_SHARDS := 12
+const ICE_BREAK_SHARD_SIZE := 1.4
 ## A shaking icicle swaps between its two pictures this often (seconds).
 const ICICLE_SHAKE_SWAP := 0.06
 ## The blue main chest gets a faint blue tint so it stands out from the fragment chests.
@@ -69,6 +73,9 @@ const PLATE_FILES: Array[String] = ["rotation_plate_off", "rotation_plate_glow_1
 var _sprites: Dictionary[int, Sprite2D] = {}
 var _drawn_terrain := PackedByteArray()
 var _drawn_hidden := PackedByteArray()
+## Crack stage drawn on each cracked thin ice cell, and the ice_damage it was drawn from (_sync_cracking).
+var _crack_stages: Dictionary = {}
+var _drawn_damage: Dictionary = {}
 var _drawn_floors := PackedByteArray()
 var _drawn_exit_open := false
 var _art: ThemeArt = null
@@ -213,6 +220,12 @@ func terrain_tile_name(cell: Vector2i) -> String:
 			return "ice_hole"
 		ThemeArt.COL_FROZEN:
 			return "frozen"
+		ThemeArt.COL_ESCAPE_ICE:
+			return "escape_ice"
+		ThemeArt.COL_THIN_CRACK_2:
+			return "thin_ice_crack_2"
+		ThemeArt.COL_THIN_CRACK_3:
+			return "thin_ice_crack_3"
 	if col == ThemeArt.COL_MSG_PAPER:
 		return "wall_message_paper"
 	if col == ThemeArt.COL_MSG_SIGN:
@@ -254,21 +267,28 @@ func show_squashed_snake(cell: Vector2i) -> void:
 
 ## One-off: small ice shards burst from a cell and fade (thin ice broken, icicle shattered, bat
 ## killed). Placeholder until the designer's shard art.
-func show_ice_shards(cell: Vector2i) -> void:
+func show_ice_shards(cell: Vector2i, count: int = ICE_SHARDS, big: float = 1.0) -> void:
 	var centre := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
-	for i in ICE_SHARDS:
+	for i in count:
 		var shard := Polygon2D.new()
-		var size := randf_range(2.5, 5.0)
+		var size := randf_range(2.5, 5.0) * big
 		shard.polygon = PackedVector2Array([Vector2(0, -size), Vector2(size * 0.6, 0), Vector2(0, size), Vector2(-size * 0.6, 0)])
 		shard.color = Color(0.8, 0.92, 1.0).lerp(Color(0.5, 0.7, 0.95), randf())
 		shard.position = centre + Vector2(randf_range(-8, 8), randf_range(-8, 8))
 		shard.rotation = randf() * TAU
 		_overlay.add_child(shard)
-		var away := Vector2.from_angle(TAU * (i + randf() * 0.5) / ICE_SHARDS) * randf_range(14, 26)
+		var away := Vector2.from_angle(TAU * (i + randf() * 0.5) / count) * randf_range(14, 26) * big
 		var tween := shard.create_tween().set_parallel()
 		tween.tween_property(shard, "position", shard.position + away + Vector2(0, 10), ICE_SHARD_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 		tween.tween_property(shard, "modulate:a", 0.0, ICE_SHARD_TIME).set_ease(Tween.EASE_IN)
 		tween.chain().tween_callback(shard.queue_free)
+
+
+## A few small chips off thin ice whose crack just grew (_sync_cracking).
+func show_ice_chips(cell: Vector2i) -> void:
+	show_ice_shards(cell, ICE_CHIPS, 0.5)
+
+
 ## Shows `frame` (0 off, 1..3 glow) on the plates of `chamber` and "off" on the others.
 func set_plate_frame(chamber: int, frame: int) -> void:
 	if _plate_frames.is_empty() or _last_state == null:
@@ -727,6 +747,7 @@ static func slide_position(cell: Vector2i, dir: Vector2i, progress: int, alpha: 
 func _sync_terrain(state: SimState) -> void:
 	var full := _drawn_terrain.size() != state.terrain.size() or _drawn_hidden.size() != state.hidden.size()
 	if not full and _drawn_terrain == state.terrain and _drawn_hidden == state.hidden:
+		_sync_cracking(state)
 		return
 	for i in state.terrain.size():
 		if full or _drawn_terrain[i] != state.terrain[i] or _drawn_hidden[i] != state.hidden[i]:
@@ -737,7 +758,29 @@ func _sync_terrain(state: SimState) -> void:
 				_draw_terrain_cell(state, cell + SimTypes.DOWN)
 	_drawn_terrain = state.terrain.duplicate()
 	_drawn_hidden = state.hidden.duplicate()
+	_sync_cracking(state)
 
+
+## Thin ice shows how far it is cracked (HeroRules.crack_stage, from SimState.ice_damage, which
+## stays when the hero lets go); a few ice chips fall off every time a crack grows.
+func _sync_cracking(state: SimState) -> void:
+	if state.ice_damage == _drawn_damage:
+		return
+	var cells: Array = state.ice_damage.keys() + _crack_stages.keys()
+	for cell: Vector2i in cells:
+		var old: int = _crack_stages.get(cell, 0)
+		var stage := HeroRules.crack_stage(state, cell) if state.in_bounds(cell) else 0
+		if stage == old:
+			continue
+		if state.in_bounds(cell):
+			_draw_terrain_cell(state, cell)
+		if stage > old and old > 0:
+			show_ice_chips(cell)
+		if stage > 0:
+			_crack_stages[cell] = stage
+		else:
+			_crack_stages.erase(cell)
+	_drawn_damage = state.ice_damage.duplicate()
 
 ## Walls, secret walls and unfound secret rooms all look like rock from outside: a wall under any
 ## of them has no grassy top.
@@ -788,8 +831,11 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(bush, 0))
 		SimTypes.Terrain.THIN_ICE:
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_THIN_ICE, 0))
-		SimTypes.Terrain.THIN_ICE_CRACKED, SimTypes.Terrain.ESCAPE_ICE:
-			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_THIN_CRACKED, 0))
+		SimTypes.Terrain.ESCAPE_ICE:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_ESCAPE_ICE, 0))
+		SimTypes.Terrain.THIN_ICE_CRACKED:
+			var stage := HeroRules.crack_stage(state, cell)
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.CRACK_STAGE_COLUMNS[stage - 1], 0))
 		SimTypes.Terrain.ICE_HOLE:
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_ICE_HOLE, 0))
 		SimTypes.Terrain.FROZEN:

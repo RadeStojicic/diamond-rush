@@ -26,9 +26,6 @@ var buffered: Vector2i = Vector2i.ZERO
 var pushing: bool = false
 var has_pending_cut: bool = false
 var pending_cut: Vector2i = Vector2i.ZERO
-## Ticks spent pressing into the thin ice at break_cell (it shatters at HeroRules.ICE_BREAK_TICKS).
-var break_charge: int = 0
-var break_cell: Vector2i = Vector2i(-1, -1)
 
 
 func is_moving() -> bool:
@@ -49,6 +46,4 @@ func duplicate_hero() -> SimHero:
 	copy.pushing = pushing
 	copy.has_pending_cut = has_pending_cut
 	copy.pending_cut = pending_cut
-	copy.break_charge = break_charge
-	copy.break_cell = break_cell
 	return copy
