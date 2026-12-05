@@ -100,7 +100,9 @@ func has_progress() -> bool:
 ## Saves the run: the room to continue in and what the player has collected.
 ## `room_state` is reserved for a mid-room snapshot (unused: rooms restart from the start).
 func save_progress(room: String, fragments: int = 0, has_key_diamond: bool = false, lives: int = 3) -> void:
+	var flags: Dictionary = progress.get("flags", {})   # story flags stay for the whole run
 	progress = {
+		"flags": flags,
 		"room": room,
 		"fragments": fragments,
 		"has_key_diamond": has_key_diamond,
@@ -108,6 +110,18 @@ func save_progress(room: String, fragments: int = 0, has_key_diamond: bool = fal
 		"room_state": {},
 	}
 	save()
+
+
+## A story flag of this run (e.g. "old_hero_thawed"); saved at once, cleared by NEW GAME.
+func set_flag(flag: String, value: bool = true) -> void:
+	var flags: Dictionary = progress.get("flags", {})
+	flags[flag] = value
+	progress["flags"] = flags
+	save()
+
+
+func get_flag(flag: String) -> bool:
+	return bool(progress.get("flags", {}).get(flag, false))
 
 
 ## NEW GAME (and the end of the game): forget the run, keep skins and settings.

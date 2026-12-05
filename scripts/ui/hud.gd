@@ -191,6 +191,7 @@ const DIALOG_FACES := {
 	"r2_old_hero_0": &"hero_surprised",
 	"r2_old_hero_1": &"old_hero_cold",
 	"r2_old_hero_2": &"hero_sad",
+	"r2_thaw_1": &"old_hero_grey",
 }
 
 

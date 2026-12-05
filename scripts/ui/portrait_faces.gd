@@ -6,7 +6,8 @@ extends RefCounted
 ## faces are made from existing art:
 ##   hero_neutral, hero_surprised, hero_sad, hero_happy: the HUD portrait (assets/ui/hud/portrait.png,
 ##     144 x 144) with its brows and mouth repainted;
-##   old_hero_cold: the old hero's head from the title screen in the same round frame, frosted.
+##   old_hero_cold: the old hero's head from the title screen in the same round frame, frosted;
+##   old_hero_grey: the same, thawed but grey (he gets his colours back at the sun altar).
 ## The mood is the part after the last "_" (surprised, sad, cold ...): the tablet animates by it.
 
 const PORTRAIT_DIR := "res://assets/ui/portraits/"
@@ -35,7 +36,7 @@ static func face(id: StringName) -> Texture2D:
 	elif String(id).begins_with("hero_"):
 		tex = _hero(String(id).trim_prefix("hero_"))
 	elif String(id).begins_with("old_hero"):
-		tex = _old_hero()
+		tex = _old_hero(mood(id) != "grey")
 	_cache[id] = tex
 	return tex
 
@@ -95,16 +96,16 @@ static func _hero(m: String) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-## The old hero (title-screen art) in the hero's round frame, cold blue and frosted.
-static func _old_hero() -> Texture2D:
+## The old hero (title-screen art) in the hero's round frame: cold blue and frosted, or grey.
+static func _old_hero(frozen: bool = true) -> Texture2D:
 	var frame := _image(HERO_PORTRAIT)
 	var art := _image(OLD_HERO_ART)
 	if frame == null or art == null:
 		return null
 	var head := art.get_region(Rect2i(28, 8, 136, 118))   # hat to shoulders
 	head.resize(126, 109, Image.INTERPOLATE_NEAREST)
-	var back_top := Color(0.30, 0.42, 0.52)
-	var back_bottom := Color(0.16, 0.24, 0.33)
+	var back_top := Color(0.30, 0.42, 0.52) if frozen else Color(0.42, 0.36, 0.30)
+	var back_bottom := Color(0.16, 0.24, 0.33) if frozen else Color(0.22, 0.18, 0.15)
 	var origin := Vector2i(9, 22)
 	for y in frame.get_height():
 		for x in frame.get_width():
@@ -114,7 +115,10 @@ static func _old_hero() -> Texture2D:
 			var p := Vector2i(x, y) - origin
 			if p.x >= 0 and p.y >= 0 and p.x < head.get_width() and p.y < head.get_height():
 				var h := head.get_pixelv(p)
-				if h.a > 0.5:
+				if h.a > 0.5 and not frozen:
+					var v := h.get_luminance()
+					c = Color(v, v, v).lerp(Color(1.0, 0.9, 0.8), 0.08)   # grey, a touch of warmth
+				elif h.a > 0.5:
 					# frozen: blue, pale, frost speckles
 					c = h.lerp(Color(0.62, 0.84, 1.0), 0.28)
 					if h.v > 0.45 and (x * 7 + y * 13) % 61 == 0:

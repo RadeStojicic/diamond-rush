@@ -109,6 +109,8 @@ func _on_room_completed(completed_id: String) -> void:
 		SaveData.clear_progress()   # the game is finished
 	else:
 		SaveData.save_progress(next, got["fragments"], got["key"])
+		if bool(level.get("old_hero_thawed")):
+			SaveData.set_flag("old_hero_thawed")   # he follows the hero in room 3
 	if level.has_method("play_hero_animation"):
 		level.play_hero_animation("win")
 	_complete = RoomCompletePanel.create(got["fragments"], got["needed"], got["key"], next.is_empty(),

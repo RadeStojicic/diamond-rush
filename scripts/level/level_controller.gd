@@ -118,6 +118,11 @@ var _bubble_cell := MessageRules.NONE
 ## Lives left in this room (guide: 3; undo never gives one back).
 var lives := SimTypes.LIVES
 var _lock_time := 0.0
+## Room 2 ending (OldHeroThaw): the player has no input while it plays.
+var cutscene_active := false
+var _thaw: OldHeroThaw = null
+## The old hero was thawed in this room (main_flow keeps it in the save).
+var old_hero_thawed := false
 var _gate_hint_cooldown := 0.0
 var _dialog: PackedStringArray = []
 var _dialog_index := -1
@@ -182,7 +187,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			run_tick(_read_input())
 			_tick_acc = 0.0
 		return  # not marked handled: UI that listens for the same keys still gets them
-	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing():
+	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing() and not cutscene_active:
 		if event.is_action_pressed(&"restart_room"):
 			restart_room()
 			get_viewport().set_input_as_handled()
@@ -221,6 +226,8 @@ func load_room(p_room_id: String) -> void:
 		return
 	last_error = ""
 	room_id = p_room_id
+	_end_thaw()
+	old_hero_thawed = false
 	_room_texts = _read_room_texts(p_room_id)
 	_bubble_cell = MessageRules.NONE
 	lives = SimTypes.LIVES
@@ -272,7 +279,7 @@ func is_input_enabled() -> bool:
 	return _input_enabled
 
 
-## (collected, needed): needed = what the gate wants (15 fragments in room 1; every diamond in a
+## (collected, needed): needed = what the gate wants (all 18 fragments in room 1; every diamond in a
 ## room without "fragments_needed"). The same total diamond_collected reports.
 func get_diamonds() -> Vector2i:
 	if state == null:
@@ -320,6 +327,7 @@ func has_key() -> bool:
 func restart_room() -> void:
 	if _initial == null:
 		return
+	_end_thaw()
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
 	_reset_timing()
@@ -500,7 +508,7 @@ func _advance_intro(delta: float) -> Vector2:
 func _hero_waiting_for_input(dir: Vector2i) -> bool:
 	if state == null or state.hero_dead or state.completed or state.rot_chamber >= 0 \
 			or _rot_phase != RotPhase.NONE or is_dialog_open() or not _input_enabled or _fly_mode \
-			or is_intro_playing() or _lock_time > 0.0:
+			or is_intro_playing() or _lock_time > 0.0 or cutscene_active:
 		return false
 	return state.hero.progress == 0 or (dir == -state.hero.dir and HeroRules.can_turn_back(state))
 
@@ -515,9 +523,10 @@ static func _event_dir(event: InputEvent) -> Vector2i:
 func _read_input() -> SimInput:
 	_input.drop_released(Input.is_action_pressed)
 	var input := _input.read()
-	if not _input_enabled or _fly_mode or is_intro_playing() or _lock_time > 0.0:
+	if not _input_enabled or _fly_mode or is_intro_playing() or _lock_time > 0.0 or cutscene_active:
 		return SimInput.new()
 	return input
+
 
 
 func _reset_timing() -> void:
@@ -635,6 +644,59 @@ static func _read_room_texts(p_room_id: String) -> Dictionary:
 ## A dialog is showing: the sim waits.
 func is_dialog_open() -> bool:
 	return _dialog_index >= 0
+
+
+# ---- room 2 ending: the old hero thaws (OldHeroThaw) ----
+
+func _start_thaw(cell: Vector2i) -> void:
+	_end_thaw()
+	cutscene_active = true
+	_input.clear()
+	_thaw = OldHeroThaw.new()
+	_thaw.controller = self
+	_thaw.frozen_cell = cell
+	_world.add_child(_thaw)
+	_thaw.finished.connect(func() -> void: cutscene_active = false)
+	_thaw.play()
+
+
+## Drops the ending (new room, restart): no cutscene, no follower.
+func _end_thaw() -> void:
+	cutscene_active = false
+	if _thaw != null and is_instance_valid(_thaw):
+		_thaw.queue_free()
+	_thaw = null
+
+
+## The cutscene's step 8: the ice is gone, the exit opens if the fragments are there.
+func finish_thaw() -> void:
+	var events: Array[Dictionary] = []
+	IceEscapeRules.finish_thaw(state, events)
+	old_hero_thawed = true
+	_emit(events)
+
+
+## A story dialog (dialog_requested) started by a cutscene.
+func start_story_dialog(lines: PackedStringArray) -> void:
+	_start_dialog(lines)
+
+
+## World position of the HUD bar at `x_part` of the screen width (the key slot is 0.556).
+func hud_world_point(x_part: float) -> Vector2:
+	return _hud_point(x_part)
+
+
+func hero_world_position() -> Vector2:
+	return _world.hero_node().position
+
+
+func shake_camera(px: float, time: float) -> void:
+	_camera.shake(px, time)
+
+
+## The old hero thaw cutscene or its follower, or null (for tests).
+func old_hero() -> OldHeroThaw:
+	return _thaw if _thaw != null and is_instance_valid(_thaw) else null
 
 
 ## Developer B's dialog UI calls this when the player has read every line.
@@ -891,6 +953,8 @@ func _emit(events: Array[Dictionary]) -> void:
 			"ice_escape_finished":
 				_camera.rumble = 0.0
 				ice_escape_finished.emit()
+			"old_hero_thaw":
+				_start_thaw(e["cell"])
 			"frozen_hero_found":
 				_camera.shake(3.0, 0.15)
 				_start_dialog(FROZEN_HERO_MESSAGES)   # a short talk with faces; the sim waits for it

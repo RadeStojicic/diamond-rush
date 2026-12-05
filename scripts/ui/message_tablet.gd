@@ -33,8 +33,10 @@ const ICONS: Array[StringName] = [&"snake", &"warning", &"note", &"fragment"]
 const FACE_SIZE := 132.0
 const FACE_POS := Vector2(-14, -46)
 const FACE_TEXT_X := 136.0
-const MOOD_LETTERS := { "surprised": 55.0, "sad": 24.0, "cold": 22.0, "happy": 45.0 }
+const MOOD_LETTERS := { "surprised": 60.0, "sad": 34.0, "cold": 32.0, "happy": 50.0, "grey": 46.0 }
 const MOOD_EMOTE := { "surprised": "!", "sad": "...", "cold": "..." }
+## Story lines with a face stay this much shorter than plain messages (HOLD_TIME).
+const FACE_HOLD_CUT := 1.0
 
 enum Phase { HIDDEN, SLIDING_IN, TYPING, HOLDING, SLIDING_OUT }
 
@@ -129,7 +131,7 @@ func show_message(text: String, icon: StringName = &"note", tag: String = "", on
 			_label.visible_characters = -1
 			_typed = 1e6  # no typing again for an update
 			_phase = Phase.HOLDING if _phase == Phase.TYPING else _phase
-			_hold = HOLD_TIME
+			_hold = _hold_time()
 			return
 		for entry in _queue:
 			if entry["tag"] == tag:
@@ -198,7 +200,7 @@ func skip() -> void:
 		Phase.SLIDING_IN, Phase.TYPING:
 			_label.visible_characters = -1
 			_phase = Phase.HOLDING
-			_hold = HOLD_TIME
+			_hold = _hold_time()
 		Phase.HOLDING:
 			_slide_out()
 
@@ -226,7 +228,7 @@ func _process(delta: float) -> void:
 			if shown >= total:
 				_label.visible_characters = -1
 				_phase = Phase.HOLDING
-				_hold = HOLD_TIME
+				_hold = _hold_time()
 		Phase.HOLDING:
 			_hold -= delta
 			if _hold <= 0.0:
@@ -253,7 +255,7 @@ func _next() -> void:
 
 func _show_face(face: StringName) -> void:
 	var tex := PortraitFaces.face(face) if face != &"" else null
-	if _face_tween:
+	if _face_tween and _face_tween.is_valid():
 		_face_tween.kill()
 	_face.visible = tex != null
 	_icon.visible = tex == null
@@ -272,9 +274,10 @@ func _show_face(face: StringName) -> void:
 	var emote: String = MOOD_EMOTE.get(_mood, "")
 	_emote.text = emote
 	_emote.add_theme_color_override(&"font_color", UiKit.ACCENT if _mood == "surprised" else Color("#CFE8FF"))
-	_face_tween = create_tween()
+	_face_tween = null
 	match _mood:
 		"surprised":
+			_face_tween = create_tween()
 			# jumps up in shock, "!" pops over his head
 			_face.scale = Vector2.ONE * 0.8
 			_face_tween.set_parallel(true)
@@ -284,6 +287,7 @@ func _show_face(face: StringName) -> void:
 			Audio.play_sfx(&"click")
 		"sad":
 			# sinks a little and loses colour
+			_face_tween = create_tween()
 			_face_tween.set_parallel(true)
 			_face_tween.tween_property(_face, "position:y", FACE_POS.y + 8.0, 1.2).set_delay(SLIDE_TIME).set_trans(Tween.TRANS_SINE)
 			_face_tween.tween_property(_face, "modulate", Color(0.82, 0.84, 0.95), 1.2).set_delay(SLIDE_TIME)
@@ -292,6 +296,8 @@ func _show_face(face: StringName) -> void:
 	if not emote.is_empty():
 		_emote.visible = true
 		_emote.scale = Vector2.ZERO
+		if _face_tween == null:
+			_face_tween = create_tween()
 		_face_tween.chain().tween_property(_emote, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
@@ -312,6 +318,11 @@ func _animate_mood(delta: float) -> void:
 			_face.position.y = FACE_POS.y - absf(sin(_mood_time * 5.0)) * 5.0
 		"sad":
 			_emote.modulate.a = 0.5 + 0.5 * sin(_mood_time * 2.0)
+
+
+## How long the shown text stays: a second less for a story line with a face.
+func _hold_time() -> float:
+	return HOLD_TIME - FACE_HOLD_CUT if _current.get("face", &"") != &"" else HOLD_TIME
 
 
 func _slide_out() -> void:
