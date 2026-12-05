@@ -246,11 +246,26 @@ func is_input_enabled() -> bool:
 	return _input_enabled
 
 
-## (collected, total)
+## (collected, needed): needed = what the gate wants (15 fragments in room 1; every diamond in a
+## room without "fragments_needed"). The same total diamond_collected reports.
 func get_diamonds() -> Vector2i:
 	if state == null:
 		return Vector2i.ZERO
-	return Vector2i(state.diamonds_collected, state.diamonds_total)
+	return Vector2i(state.diamonds_collected, state.needed())
+
+
+func get_fragments_needed() -> int:
+	return state.needed() if state != null else 0
+
+
+## Lives left in this room (3 after loading; lives_changed reports every change).
+func get_lives() -> int:
+	return lives
+
+
+## The room's key diamond (blue chest) is taken. Rooms without one: false.
+func has_key() -> bool:
+	return state != null and state.has_key
 
 
 ## Same as the R key: back to the state the level was loaded in.

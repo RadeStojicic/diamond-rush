@@ -5,8 +5,8 @@ extends TestCase
 ## the state, like a player who has learned the timing. If the level changes, update the route
 ## here; if this test fails, the level can no longer be finished.
 ##
-## Order matters on this map: the right half is reachable only through the bottom snake corridor,
-## and the start cave is sealed once the water escape begins, so the right side comes first.
+## The start cave is sealed once the water escape begins; the right half is reachable both through
+## the bottom snake corridor and over the top (see the story-first test).
 
 const MAX_TICKS_PER_LEG := 3000
 ## Cells this close to a snake on its row are no-go for the bot.
@@ -82,7 +82,7 @@ func test_room1_full_playthrough() -> void:
 	_push(Vector2i.RIGHT, 1)
 	# back down the column; the boulder that plugged row 16 now sits in the corridor at (33,22):
 	# push it west twice: it drops into the pit where the (31,23) fragment was
-	_go(Vector2i(34, 22), bottom + [Rect2i(34, 19, 1, 2)])  # not under the boulder at (34,18)
+	_go(Vector2i(34, 22), bottom)
 	_push(Vector2i.LEFT, 2)
 	_go(Vector2i(28, 21), bottom)
 	# back to the start cave and free the friend (cut the bush under it)
@@ -339,3 +339,66 @@ func _walkable(cell: Vector2i, avoid: Array) -> bool:
 		if obj.kind == SimTypes.Kind.SNAKE and obj.cell.y == cell.y and absi(obj.cell.x - cell.x) <= SNAKE_SAFE:
 			return false
 	return HeroRules.can_enter(_s, cell)
+
+
+## The order a first-time player is likely to take: free the snake and run the water escape first.
+## The start cave is sealed after that, so the rest must still be reachable over the top: through the
+## bush at (23,4)-(23,6) and down the free right column. No softlock, the room can still be finished.
+func test_room1_story_first_has_no_softlock() -> void:
+	var result := LevelLoader.load_level("room1")
+	assert_true(result.ok(), result.error)
+	_s = result.state
+	_error = ""
+	_log.clear()
+	_events.clear()
+	_rotations = 0
+	_chests = 0
+	var avoid := HOLDING + [SNAKE_CORRIDOR]
+	_go(Vector2i(5, 24), avoid)
+	_go(Vector2i(6, 22), avoid)
+	_go(Vector2i(3, 21), avoid)
+	_go(Vector2i(2, 19), avoid)
+	_expect_event("friend_freed")
+	_go(Vector2i(5, 18), avoid)
+	_idle(FriendRules.CRACK_TICKS + FriendRules.DOOR_TICKS + 4)
+	_go(Vector2i(6, 17), avoid)
+	_go(Vector2i(6, 16), avoid)
+	_expect_event("escape_started")
+	for wp: Vector2i in ESCAPE:
+		_go(wp, avoid + FAKE_PATHS)
+	_idle(FriendRules.REVEAL_TICKS + 2 * Consts.STEP_TICKS)
+	_open(Vector2i.LEFT)
+	_go(Vector2i(3, 8), avoid)
+	# the unturned chamber: key chest opened from above
+	_go(Vector2i(17, 12), avoid)
+	_open(Vector2i.DOWN)
+	_expect_event("key_collected")
+	# over the top to the right half
+	_go(Vector2i(23, 3), avoid)
+	_go(Vector2i(29, 2), avoid)
+	_go(Vector2i(27, 7), avoid)
+	# down the free right column (the boulders beside it stay put), then drop the boulder that
+	# plugs row 16: dig under it, step back, let it fall
+	var column := avoid + [Rect2i(33, 13, 1, 1), Rect2i(33, 17, 1, 1)]
+	_go(Vector2i(34, 17), column)
+	_go(Vector2i(33, 17), avoid)
+	_go(Vector2i(34, 17), avoid)
+	_idle(6 * Consts.STEP_TICKS)
+	_go(Vector2i(28, 14), column)
+	_go(Vector2i(21, 16), column)
+	_go(Vector2i(20, 16), column)
+	_go(Vector2i(23, 16), column)
+	_go(Vector2i(25, 16), column)
+	_push(Vector2i.RIGHT, 1)
+	# the half-turned chamber: its two fragments, from above
+	_go(Vector2i(15, 13), column)
+	_go(Vector2i(14, 15), column)
+	# the fragment at the bottom of the column, then back up and out through the gate
+	_go(Vector2i(34, 22), column)
+	_go(Vector2i(23, 3), column)
+	_go(Vector2i(17, 1), column)
+	_go(Vector2i(17, 0), column)
+	assert_eq(_error, "", "story-first playthrough failed:\n        " + "\n        ".join(_log))
+	assert_true(_s.has_key, "key diamond")
+	assert_true(_s.diamonds_collected >= 15, "enough fragments for the gate")
+	assert_true(_s.completed, "room completed")

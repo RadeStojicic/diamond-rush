@@ -41,8 +41,8 @@ The designer's guide for room 1 is `docs/SAVE_FILE_uputstvo_za_programere_Godot.
 
 | # | Task | Done when | Status |
 | --- | --- | --- | --- |
-| A1 | **Sync 2 contract move** (see §5.1): move the room-1 signals from `LevelController` to `EventBus`; `get_diamonds()` returns `(collected, needed)` (15 for room 1, today it returns 18 = the HUD bug); add `get_lives()`, `has_key()`, `get_fragments_needed()`; `ESCAPE_LINES` and the gate hint / "Try again" banner use text ids (§5.3) | Tests updated and green; B's HUD shows x/15 after undo too; announced to B | |
-| A2 | **Room 1 UX from playtest:** (a) the start cave is sealed by the water escape, so a player who triggers the friend first can never reach the right half: add a wall message near the crack (`r1_msg_crack`) that says to explore first, **or** give a one-way way back (designer decides; default = message); (b) make (27,7) reachable without blocking the way back; (c) the plate turns the chamber on every step: show the plate glowing while the chamber can turn | Playthrough bot still finishes; a fresh player (not us) finishes room 1 without help | |
+| A1 | **Sync 2 contract move** (see §5.1): move the room-1 signals from `LevelController` to `EventBus`; `get_diamonds()` returns `(collected, needed)` (15 for room 1, today it returns 18 = the HUD bug); add `get_lives()`, `has_key()`, `get_fragments_needed()`; `ESCAPE_LINES` and the gate hint / "Try again" banner use text ids (§5.3) | Tests updated and green; B's HUD shows x/15 after undo too; announced to B | **done** 2026-12-05 (signals stay on `LevelController`, see §5.1) |
+| A2 | **Room 1 UX from playtest:** (a) the start cave is sealed by the water escape, so a player who triggers the friend first can never reach the right half: add a wall message near the crack (`r1_msg_crack`) that says to explore first, **or** give a one-way way back (designer decides; default = message); (b) make (27,7) reachable without blocking the way back; (c) the plate turns the chamber on every step: show the plate glowing while the chamber can turn | Playthrough bot still finishes; a fresh player (not us) finishes room 1 without help | (a)+(b) **done** 2026-12-05: way back over the top instead of a message ((23,5) is a bush, column 34 free of boulders; story-first bot test); (c) open |
 | A3 | **Room 2 (ice)** level: `levels/room2.txt/.json`, uses the ice block and the rules we have; if the designer has no guide, A drafts ~30×20 and sends a screenshot for approval | Loads from `room1` exit via B's flow; bot playthrough test like room 1 | |
 | A4 | **Room 3 (memory)** level with the big diamond as the ending trigger (`final_diamond_touched`) | Bot playthrough test; touching the big diamond starts B's ending | |
 | A5 | **Art hooks:** wall-decoration package (brick/window/carved/roots, stone door, crack, plate, hidden-chest wall) loaded from `assets/tiles/jungle/` when the files exist, placeholders otherwise; list exact file names for the designer in `assets/_docs/WALLS.md` | Dropping the files in shows them without code changes | |
@@ -82,7 +82,9 @@ signal escape_finished()                                           # hero out of
 signal dialog_requested(lines: PackedStringArray)                  # text ids; sim waits for dialog_finished()
 ```
 
-The same signals stay on `LevelController` until A1 is merged, so B can start against them today.
+**Decided 2026-12-05:** B's HUD, message tablet and dialog already connect to these signals on the level
+(`level.gate_locked.connect(...)`), so they **stay on `LevelController`**; the EventBus move is dropped.
+B uses the level instance for the room-1 signals; A1 shipped only the LevelAPI functions (§5.2).
 Existing contract signals do not change. `hero_died(cause)` now also uses `"water"`.
 
 ### 5.2 LevelAPI additions (A1)
