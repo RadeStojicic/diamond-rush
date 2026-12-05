@@ -373,7 +373,9 @@ func test_room1_story_first_has_no_softlock() -> void:
 	_go(Vector2i(17, 12), avoid)
 	_open(Vector2i.DOWN)
 	_expect_event("key_collected")
-	# over the top to the right half
+	# over the top to the right half; wait for the boulders over the top snake's row to settle
+	_go(Vector2i(13, 3), avoid)
+	_idle(4 * Consts.SNAKE_STEP_TICKS)
 	_go(Vector2i(23, 3), avoid)
 	_go(Vector2i(29, 2), avoid)
 	_go(Vector2i(27, 7), avoid)

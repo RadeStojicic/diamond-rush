@@ -67,11 +67,14 @@ func test_no_gravity_for_snakes() -> void:
 
 func test_bites_a_hero_in_front() -> void:
 	var s := _state("######\n#P--E#\n######")
-	_ticks(s, STEP)
-	assert_true(not s.hero_dead, "two cells away: safe")
+	# the snake's cell jumps ahead at the start of each step, its picture slides there over STEP ticks
+	_ticks(s, 1 + STEP)
+	assert_eq(_snake(s).cell, Vector2i(2, 1), "cell already next to the hero")
+	assert_true(not s.hero_dead, "but drawn almost two cells away: safe")
+	_ticks(s, STEP - 1)
+	assert_true(not s.hero_dead, "still sliding in")
 	var events := _ticks(s, 1)
-	assert_eq(_snake(s).cell, Vector2i(2, 1), "one cell away now")
-	assert_true(s.hero_dead, "hero right in front: bitten")
+	assert_true(s.hero_dead, "head reached the hero: bitten")
 	assert_eq(s.death_cause, "snake", "cause")
 	assert_true(events.has({ "type": "hero_died", "cause": "snake" }), "hero_died")
 
@@ -81,11 +84,18 @@ func test_hero_stepping_in_front_of_a_snake_is_bitten() -> void:
 	s.hero.facing = Vector2i.UP
 	_ticks(s, 1, Vector2i.UP)  # snake moves to (2,1) facing left; hero steps into the vines at (2,2)
 	assert_true(not s.hero_dead, "below the snake is not in front of it")
-	s = _state("######\n#---E#\n#-P--#\n######")
+	s = _state("######\n#--E-#\n#-P--#\n######")
 	s.hero.facing = Vector2i.UP
-	_ticks(s, 1, Vector2i.UP)  # snake moves to (3,1); hero steps up to (2,1), right in front
-	assert_true(s.hero_dead, "bitten")
+	_ticks(s, Consts.STEP_TICKS, Vector2i.UP)  # hero steps up to (2,1), right in front of the snake
+	assert_eq(s.hero.cell, Vector2i(2, 1), "hero arrived")
+	assert_true(s.hero_dead, "bitten once he is in its row")
 
+
+func test_hero_walking_into_a_snake_from_behind_is_bitten() -> void:
+	var s := _state("#######\n#P-E--#\n#######")
+	s.hero.facing = Vector2i.RIGHT
+	_ticks(s, 2 * STEP, Vector2i.RIGHT)
+	assert_true(s.hero_dead, "overlapping the snake")
 
 func test_hero_behind_the_snake_is_safe() -> void:
 	var s := _state("#######\n#--E-P#\n#######")

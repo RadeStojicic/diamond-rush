@@ -28,9 +28,8 @@ const REVEAL_TIME := 0.45
 const GRIP_PX := 10.0
 ## Alpha above which a pixel counts as visible when pictures are put edge to edge.
 const VISIBLE_ALPHA := 0.5
-## Snakes are drawn clearly longer than a cell (almost two cells wide, a bit taller), the tail
-## trailing into the cell behind, the head at the front of their own cell.
-const SNAKE_LENGTH := Vector2(1.8, 1.25)
+## Snake picture size in cells: one cell, so what you see is what bites (it was 1.8 x 1.25).
+const SNAKE_LENGTH := Vector2(1.0, 1.0)
 ## Chest opening frame (guide: closed -> opening 0.1 s -> open).
 const CHEST_OPENING_TIME := 0.1
 ## The blue main chest gets a faint blue tint so it stands out from the fragment chests.

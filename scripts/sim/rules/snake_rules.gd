@@ -5,11 +5,13 @@ extends RefCounted
 ## - Patrol left/right, one cell per SNAKE_STEP_TICKS. No gravity.
 ## - Blocked by anything but an empty cell (vines are walls for snakes): stand for one step's
 ##   time, then turn around.
-## - Bite: the hero is in the snake's cell or in the cell in front of it -> hero_died("snake").
+## - Bite: the drawn snake touches the drawn hero (see bites()) -> hero_died("snake").
 ## - A falling boulder that reaches a snake kills it (GravityRules, snake_killed).
 ## Runs after the hero each tick, in object-id order (deterministic).
 
 const C := preload("res://scripts/autoload/consts.gd")
+## Rounding slack for the touch test.
+const BITE_EPSILON := 0.0001
 
 
 static func tick(state: SimState, events: Array[Dictionary]) -> void:
@@ -28,10 +30,17 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 			return
 
 
-## Whether this snake touches the hero: same cell, or the hero is right in front of it.
+## Whether this snake touches the hero, measured where both are drawn (a step moves the cell at
+## once and then slides, so cells alone would bite up to two cells early): on the same row, its
+## head has reached the hero's cell (at most one cell ahead of it), or the two overlap.
 static func bites(state: SimState, snake: SimObject) -> bool:
-	var hero := state.hero.cell
-	return hero == snake.cell or (snake.dir != Vector2i.ZERO and hero == snake.cell + snake.dir)
+	var hero := state.hero
+	var h := Vector2(hero.cell) - Vector2(hero.dir) * (float(hero.progress) / C.STEP_TICKS)
+	var s := Vector2(snake.cell) - Vector2(snake.dir) * (float(snake.progress) / C.SNAKE_STEP_TICKS)
+	if absf(h.y - s.y) >= 0.5:
+		return false
+	var ahead := (h.x - s.x) * snake.dir.x  # how far the hero is in front of the snake's head
+	return absf(h.x - s.x) < 0.5 or (ahead >= 0.0 and ahead <= 1.0 + BITE_EPSILON)
 
 
 ## Cells a snake can walk into (the hero's cell counts as open: walking into the hero bites).
