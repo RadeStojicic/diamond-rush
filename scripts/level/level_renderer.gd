@@ -45,6 +45,9 @@ const WATER_WARN_TINT := Color(0.8, 0.9, 1.1)
 const REWARD_RISE_TIME := 0.36
 const REWARD_HOLD_TIME := 0.55
 const REWARD_FLY_TIME := 0.4
+## Rotation plate art (assets/objects/rotation_plate): off, glow_1, glow_2, glow_3.
+const PLATE_DIR := "res://assets/objects/rotation_plate/"
+const PLATE_FILES: Array[String] = ["rotation_plate_off", "rotation_plate_glow_1", "rotation_plate_glow_2", "rotation_plate_glow_3"]
 
 @onready var _background: ColorRect = $Background
 @onready var _facade: Node2D = $Facade
@@ -86,6 +89,11 @@ var _last_state: SimState = null
 var _used_rects: Dictionary[Texture2D, Rect2] = {}
 ## Background colour from the scene (themes without their own colour keep it).
 var _scene_background := Color.TRANSPARENT
+## Hero blinks red until this time (s, Time.get_ticks_msec) after a snake bite.
+var _hurt_until := 0.0
+## Plates outside their chamber (SimState.plates) drawn with the plate art: cell -> sprite.
+var _plate_frames: Array[Texture2D] = []
+var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
 
 
 func _ready() -> void:
@@ -112,6 +120,7 @@ func _ready() -> void:
 ## Forgets everything drawn before (new level, maybe a new size) and draws `state` without sliding.
 func rebuild(state: SimState) -> void:
 	end_rotation()
+	_hurt_until = 0.0
 	for sprite: Sprite2D in _sprites.values():
 		_objects.remove_child(sprite)
 		sprite.queue_free()
@@ -125,6 +134,7 @@ func rebuild(state: SimState) -> void:
 	if _scene_background == Color.TRANSPARENT:
 		_scene_background = _background.color
 	_background.color = ThemeArt.BACKGROUNDS.get(state.theme, _scene_background)
+	_build_plates(state)
 	_water.setup(_art, state)
 	_friend.setup(_art)
 	_terrain.clear()
@@ -211,6 +221,11 @@ func theme_art() -> ThemeArt:
 	return _art
 
 
+## The hero blinks for `time` s (snake bite).
+func show_hero_hurt(time: float) -> void:
+	_hurt_until = Time.get_ticks_msec() / 1000.0 + time
+
+
 ## One-off: a squashed snake where a falling boulder killed one; fades out (snake_killed).
 func show_squashed_snake(cell: Vector2i) -> void:
 	if _art == null or _art.snake_squashed == null:
@@ -243,6 +258,40 @@ func show_ice_shards(cell: Vector2i) -> void:
 		tween.tween_property(shard, "position", shard.position + away + Vector2(0, 10), ICE_SHARD_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 		tween.tween_property(shard, "modulate:a", 0.0, ICE_SHARD_TIME).set_ease(Tween.EASE_IN)
 		tween.chain().tween_callback(shard.queue_free)
+## Shows `frame` (0 off, 1..3 glow) on the plates of `chamber` and "off" on the others.
+func set_plate_frame(chamber: int, frame: int) -> void:
+	if _plate_frames.is_empty() or _last_state == null:
+		return
+	for cell: Vector2i in _plate_sprites:
+		var lit: bool = _last_state.plates.get(cell, -1) == chamber
+		_plate_sprites[cell].texture = _plate_frames[frame if lit else 0]
+
+
+## Texture name on the plate at `cell` ("" if it has no plate sprite), for tests.
+func plate_frame_name(cell: Vector2i) -> String:
+	if not _plate_sprites.has(cell):
+		return ""
+	return PLATE_FILES[_plate_frames.find(_plate_sprites[cell].texture)]
+
+
+## Plate sprites (96 x 96 art scaled to one tile) on the plates outside their chamber. Plates inside
+## a chamber keep the floor tile so they turn with it.
+func _build_plates(state: SimState) -> void:
+	_plate_sprites.clear()   # the sprites live in _effects, which rebuild() empties
+	if _plate_frames.is_empty():
+		for f in PLATE_FILES:
+			var path := PLATE_DIR + f + ".png"
+			if not ResourceLoader.exists(path):
+				_plate_frames.clear()
+				return
+			_plate_frames.append(load(path) as Texture2D)
+	for cell: Vector2i in state.plates:
+		var sprite := Sprite2D.new()
+		sprite.texture = _plate_frames[0]
+		sprite.scale = Vector2.ONE * Consts.TILE / float(_plate_frames[0].get_width())
+		sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+		_effects.add_child(sprite)
+		_plate_sprites[cell] = sprite
 
 
 ## One-off: the cracked walls of a found secret passage crumble away (secret_found).
@@ -656,6 +705,9 @@ func _sync_floors(state: SimState) -> void:
 	for i in state.floors.size():
 		if full or _drawn_floors[i] != state.floors[i]:
 			var cell := state.cell_at(i)
+			if _plate_sprites.has(cell):
+				_floors.erase_cell(cell)  # the plate sprite (Effects layer) shows it
+				continue
 			match state.floors[i]:
 				SimTypes.Floor.ROT_CW:
 					_floors.set_cell(cell, SOURCE_ID, Vector2i(PlaceholderArt.FloorTile.ROT_CW, 0))
@@ -708,6 +760,9 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
 			top_left += snake_offset(-1 if obj.dir.x < 0 else 1)
+			var lunge := snake_strike_pose(int(obj.data.get("strike", 0)), int(obj.data.get("rest", 0)), alpha)
+			top_left += Vector2(obj.dir.x * lunge.x, -lunge.y) * Consts.TILE
+			sprite.modulate = Color(1.0, 1.0 - lunge.z * 0.55, 1.0 - lunge.z * 0.55)
 		else:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha)
 		match obj.kind:
@@ -728,6 +783,27 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
 		sprite.position = top_left + (Vector2.ONE * Consts.TILE * 0.5 if obj.kind == SimTypes.Kind.SNAKE else sprite_half_size(sprite))
 		sprite.visible = not state.is_hidden(obj.cell)
+
+
+## Strike pose of a snake: x = forward shift (tiles, negative = rearing back), y = lift (tiles),
+## z = red glow 0..1. SnakeRules data: `strike` = ticks of wind-up left (0 = none), `rest` = ticks
+## of rest after a bite (it starts in the bite pose and pulls back).
+static func snake_strike_pose(strike: int, rest: int, alpha: float) -> Vector3:
+	if rest > 0:
+		var hold := rest - (SnakeRules.REST_TICKS - SnakeRules.BITE_POSE_TICKS) - alpha
+		if hold <= 0.0:
+			return Vector3.ZERO
+		var b := clampf(hold / SnakeRules.BITE_POSE_TICKS, 0.0, 1.0)
+		return Vector3(0.45 * b, 0.05 * b, b)   # bit: head in the hero's cell, then pulls back
+	if strike == 0:
+		return Vector3.ZERO
+	var k := clampf((SnakeRules.STRIKE_TICKS - strike + alpha) / SnakeRules.STRIKE_TICKS, 0.0, 1.0)
+	# rear back and up for 70 %, then snap forward
+	if k < 0.7:
+		var r := sin(k / 0.7 * PI * 0.5)
+		return Vector3(-0.2 * r, 0.12 * r, r * 0.8)
+	var f := (k - 0.7) / 0.3
+	return Vector3(lerpf(-0.2, 0.45, f), lerpf(0.12, 0.05, f), 1.0)
 
 
 ## Shift of a (longer) snake picture so its head stays at the front of its cell; `facing` 1 = right.
@@ -825,6 +901,10 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.modulate = Color.WHITE
 	elif state.hero_dead:
 		_hero.modulate = DEAD_TINT
+	elif t < _hurt_until:
+		# Bitten: blinks red and see-through while the snake rests.
+		var on := fposmod(t * 10.0, 1.0) < 0.5
+		_hero.modulate = Color(1.0, 0.45, 0.45, 0.55) if on else Color.WHITE
 	elif danger > 0.0:
 		# Pulses faster and redder as the 2 s under a boulder run out.
 		var pulse := 0.5 + 0.5 * sin(t * TAU * lerpf(2.0, 8.0, danger))

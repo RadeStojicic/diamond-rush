@@ -52,6 +52,9 @@ const LAND_SHAKE_PX := 3.0
 const LAND_SHAKE_TIME := 0.15
 ## Gentle camera shake while a rotation block glows (Plan A 6.1).
 const ROT_SHAKE_PX := 2.0
+## Rotation plate glow (s): glow_1 at the start of the warning and the end of the turn, glow_3 at
+## the start of the turn, glow_2 in between and while the chamber is busy.
+const PLATE_FLASH := 0.09
 ## Debug level with a rotation chamber (F7).
 const SANDBOX_ROOM := "sandbox"
 
@@ -88,6 +91,8 @@ var _death_timer := 0.0
 var _intro_time := -1.0  # < 0: no intro playing
 var _intro_from := Vector2.ZERO
 var _rot_phase := RotPhase.NONE
+## Chamber whose plate glows (-1 = none): kept after the turn until the chamber has settled.
+var _plate_chamber := -1
 var _rot_time := 0.0
 ## Wall message Developer B is showing (message_nearby sent, message_left not yet), "" = none.
 var _shown_message := ""
@@ -132,6 +137,7 @@ func _process(delta: float) -> void:
 	_update_escape_rumble()
 	_world.animation_locked = _anim_locked
 	_world.draw(state, _tick_acc / Consts.TICK)
+	_update_plates()
 	if is_intro_playing():
 		_camera.follow_exact = true
 		_camera.target = _advance_intro(delta)
@@ -161,10 +167,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_tick_acc = 0.0
 		return  # not marked handled: UI that listens for the same keys still gets them
 	if _input_enabled and not _fly_mode and not is_rotating() and not is_intro_playing():
-		if event.is_action_pressed(&"undo", true):  # holding Z keeps undoing (key repeat)
-			undo()
-			get_viewport().set_input_as_handled()
-			return
 		if event.is_action_pressed(&"restart_room"):
 			restart_room()
 			get_viewport().set_input_as_handled()
@@ -390,6 +392,34 @@ func _advance(delta: float) -> void:
 			break
 
 
+## Rotation plate frame: glow_1 -> glow_2 (warning), glow_3 -> glow_2 -> glow_1 (turn), glow_2 while
+## the chamber waits to settle or things in it still fall after the turn, else off.
+func _update_plates() -> void:
+	var frame := 0
+	match _rot_phase:
+		RotPhase.WARNING:
+			frame = 1 if Consts.ROT_WARN_TIME - _rot_time < PLATE_FLASH else 2
+		RotPhase.TURNING:
+			if _rot_time < PLATE_FLASH:
+				frame = 3
+			elif _rot_time > Consts.ROT_TIME - PLATE_FLASH:
+				frame = 1
+			else:
+				frame = 2
+		_:
+			if state.rot_chamber >= 0:
+				_plate_chamber = state.rot_chamber
+				frame = 2
+			elif _plate_chamber >= 0 and _plate_chamber < state.chambers.size() \
+					and not RotationRules.is_settled(state, state.chambers[_plate_chamber]):
+				frame = 2
+			else:
+				_plate_chamber = -1
+	if state.rot_chamber >= 0:
+		_plate_chamber = state.rot_chamber
+	_world.set_plate_frame(_plate_chamber, frame)
+
+
 ## Warning glow (ROT_WARN_TIME), then the chamber turns (ROT_TIME), then the data is rotated.
 func _advance_rotation(delta: float) -> void:
 	var clockwise := state.rot_clockwise
@@ -608,7 +638,7 @@ func _update_escape_rumble() -> void:
 ## Level point where the HUD shows its counters (reward fly-to target): near the top-left of the view.
 func _hud_point(x_part: float) -> Vector2:
 	var view := _camera.visible_rect()
-	return view.position + Vector2(view.size.x * x_part, view.size.y * 0.06)
+	return view.position + Vector2(view.size.x * x_part, view.size.y * 0.072)
 
 
 static func _gate_hint_text(missing: int, no_key: bool) -> String:
@@ -674,9 +704,21 @@ func _emit(events: Array[Dictionary]) -> void:
 				if e["cause"] == "water":
 					_world.show_splash(state.hero.cell)
 				EventBus.hero_died.emit(e["cause"])
+			"hero_bitten":
+				# A snake bite costs a life but is not a death (no rewind); the snake rests 2 s.
+				# The last life: a real death (game over, the room starts again).
+				lives -= 1
+				lives_changed.emit(lives)
+				_camera.shake(4.0, 0.25)
+				_world.show_hero_hurt(SnakeRules.REST_TICKS * Consts.TICK)
+				if lives <= 0:
+					state.hero_dead = true
+					state.death_cause = "snake"
+					_death_timer = Consts.DEATH_FX_TIME
+					EventBus.hero_died.emit("snake")
 			"key_collected":
 				_lock_time = CHEST_LOCK_TIME
-				_world.show_key_reward(e["cell"], _hud_point(0.12))
+				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
 				key_collected.emit(e["cell"])
 			"exit_locked":
 				if _gate_hint_cooldown <= 0.0:
@@ -718,7 +760,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				# The fragments inside reach the HUD through the diamond_collected events that follow.
 				_lock_time = CHEST_LOCK_TIME
 				if e["diamonds"] > 0:
-					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.92))  # the fragment counter, top right
+					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.456))  # the fragment icon in the HUD bar
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				chest_opened.emit(e["cell"], e["kind"], e["diamonds"])
 			"secret_found":

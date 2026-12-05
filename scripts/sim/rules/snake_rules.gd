@@ -5,13 +5,24 @@ extends RefCounted
 ## - Patrol left/right, one cell per SNAKE_STEP_TICKS. No gravity.
 ## - Blocked by anything but an empty cell (vines are walls for snakes): stand for one step's
 ##   time, then turn around.
-## - Bite: the drawn snake touches the drawn hero (see bites()) -> hero_died("snake").
+## - Strike: when the snake has fully arrived in its cell and the hero is right in front of it (or
+##   in its cell), STRIKE_TICKS of wind-up (data "strike" counts down; the renderer rears it back
+##   and lunges), then the bite if the hero is still there. Stepping away makes it miss.
+## - A bite is not a death: event hero_bitten (the controller takes a life; the last life is a
+##   real death). The snake then rests REST_TICKS (data "rest"): it holds the bite pose for
+##   BITE_POSE_TICKS, then patrols again but does not strike, so the hero can get away.
 ## - A falling boulder that reaches a snake kills it (GravityRules, snake_killed).
 ## Runs after the hero each tick, in object-id order (deterministic).
 
 const C := preload("res://scripts/autoload/consts.gd")
 ## Rounding slack for the touch test.
 const BITE_EPSILON := 0.0001
+## Wind-up of a strike (0.25 s at 20 ticks/s).
+const STRIKE_TICKS := 5
+## After a bite the snake does not strike for 2 s.
+const REST_TICKS := 40
+## The first ticks of the rest it stays in the bite pose (drawn), then pulls back.
+const BITE_POSE_TICKS := 6
 
 
 static func tick(state: SimState, events: Array[Dictionary]) -> void:
@@ -24,21 +35,51 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 	ids.sort()
 	for id in ids:
 		var snake := state.objects[id]
-		_update(state, snake)
-		if bites(state, snake):
-			HeroRules.kill_hero(state, "snake", events)
+		var rest := int(snake.data.get("rest", 0))
+		if rest > 0:
+			rest -= 1
+			if rest > 0:
+				snake.data["rest"] = rest
+			else:
+				snake.data.erase("rest")
+			if rest < REST_TICKS - BITE_POSE_TICKS:
+				_update(state, snake)
+			continue
+		if int(snake.data.get("strike", 0)) <= 0:
+			snake.data.erase("strike")
+			_update(state, snake)
+		if _strike(state, snake):
+			snake.data.erase("strike")
+			snake.data["rest"] = REST_TICKS
+			events.append({ "type": "hero_bitten", "cell": snake.cell })
 			return
 
 
-## Whether this snake touches the hero, measured where both are drawn (a step moves the cell at
-## once and then slides, so cells alone would bite up to two cells early): on the same row, its
-## head has reached the hero's cell (at most one cell ahead of it), or the two overlap.
+## Whether this snake could strike now: the hero is in its cell, or right in front of it and the
+## snake is not still sliding into its cell.
 static func bites(state: SimState, snake: SimObject) -> bool:
-	return touches(state, snake, C.SNAKE_STEP_TICKS)
+	var hero := state.hero.cell
+	return hero == snake.cell or (snake.dir != Vector2i.ZERO and snake.progress == 0 and hero == snake.cell + snake.dir)
 
 
-## The touch test of bites() for any enemy patrolling along `enemy.dir` (snakes sideways, ice
-## bats up and down), one cell per `step_ticks`: in line with the hero (less than half a cell
+## Advances the strike; true when the snake bites this tick.
+static func _strike(state: SimState, snake: SimObject) -> bool:
+	var left := int(snake.data.get("strike", 0))
+	if not bites(state, snake):
+		snake.data.erase("strike")   # the hero got away: missed
+		return false
+	if left <= 0:
+		snake.data["strike"] = STRIKE_TICKS
+		return false
+	left -= 1
+	if left > 0:
+		snake.data["strike"] = left
+		return false
+	return true
+
+
+## Touch test for an enemy patrolling along `enemy.dir` (ice bats up and down; snakes strike
+## instead, see bites()), one cell per `step_ticks`: in line with the hero (less than half a cell
 ## across), and its front has reached the hero's cell or the two overlap.
 static func touches(state: SimState, enemy: SimObject, step_ticks: int) -> bool:
 	var hero := state.hero

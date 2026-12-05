@@ -15,6 +15,7 @@ extends RefCounted
 ##   { type: "room_completed" }                    (controller adds the room id)
 ##   { type: "object_landed", cell: Vector2i, kind: SimTypes.Kind }
 ##   { type: "hero_died",   cause: String }        ("crushed" | "snake" | "water" | "bat" | "icicle")
+##   { type: "hero_bitten", cell: Vector2i }       (SnakeRules: costs a life, not a death)
 ##   { type: "snake_killed", cell: Vector2i }
 ##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
 ##   { type: "ice_broken",  cell: Vector2i }       (top-left cell of the 2×2 ice block)
