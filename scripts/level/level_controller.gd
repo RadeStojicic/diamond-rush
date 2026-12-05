@@ -671,6 +671,7 @@ func _restore(snapshot: SimState) -> void:
 	state.hero.turn_ticks = 0
 	state.hero.buffered = Vector2i.ZERO
 	_reset_timing()
+	_world.stop_terrain_breaks()
 	_world.draw(state, 0.0)
 	_sync_message()
 
@@ -1027,6 +1028,7 @@ func _emit(events: Array[Dictionary]) -> void:
 			"hero_turned":
 				EventBus.hero_turned.emit(e["dir"])
 			"dirt_cut":
+				_world.show_terrain_break(e["cell"])
 				EventBus.dirt_cut.emit(e["cell"])
 			"boulder_pushed":
 				EventBus.boulder_pushed.emit(e["from"], e["to"])
@@ -1101,6 +1103,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				escape_started.emit()
 				_start_dialog(ESCAPE_LINES)
 			"friend_cut":
+				_world.show_terrain_break(e["cell"])
 				EventBus.dirt_cut.emit(e["cell"])
 			"friend_bite":
 				_camera.shake(3.0, 0.3)
@@ -1188,7 +1191,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				cactus_crushed.emit(e["cell"])
 			"scorpion_killed":
-				_world.show_crushed(e["cell"], SimTypes.Kind.SCORPION)
+				_world.show_crushed(e["cell"], SimTypes.Kind.SCORPION, e.get("left", false))
 				EventBus.snake_killed.emit(e["cell"])  # the enemy-squashed sound
 				scorpion_killed.emit(e["cell"])
 			"sun_plate_pressed", "sun_plate_released":

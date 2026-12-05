@@ -30,6 +30,11 @@ const GRIP_PX := 10.0
 const VISIBLE_ALPHA := 0.5
 ## Snake picture size in cells: one cell, so what you see is what bites (it was 1.8 x 1.25).
 const SNAKE_LENGTH := Vector2(1.0, 1.0)
+## Bush cut / snow and sand break: seconds per frame (README: 0.06-0.08, about 0.55 s in all).
+const BREAK_FRAME_TIME := 0.07
+## A walking scorpion bobs this many px; a squashed one stays this long before it fades.
+const SCORPION_BOB_PX := 1.5
+const SQUASHED_STAY := 0.8
 ## Chest opening frame (guide: closed -> opening 0.1 s -> open).
 const CHEST_OPENING_TIME := 0.1
 ## Ice shards when thin ice breaks or an icicle shatters.
@@ -1058,7 +1063,10 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 		elif obj.kind == SimTypes.Kind.SNAKE or obj.kind == SimTypes.Kind.SCORPION:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, SnakeRules.step_ticks(obj.kind))
 			if obj.kind == SimTypes.Kind.SCORPION:
-				sprite.texture = _art.scorpion_frames[int(t * ThemeArt.SNAKE_FPS + seed_offset * 2.0) % _art.scorpion_frames.size()]
+				var moving := obj.progress > 0
+				sprite.texture = _art.scorpion_frame(moving, t, seed_offset)
+				if moving:
+					top_left.y -= absf(sin(t * ThemeArt.SCORPION_WALK_FPS * PI * 0.5)) * SCORPION_BOB_PX  # scuttles
 			else:
 				sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
@@ -1653,15 +1661,67 @@ func look_node_count() -> int:
 	return _look.get_child_count() + _beams.get_child_count()
 
 
+## The hero (or the friend snake) cut a bush / broke a snow drift / broke sand at `cell`: its break
+## frames play on the floor, under objects and the hero (he walks in on frame 1), then it is empty
+## floor. Themes without the frames: the tile just disappears, as before.
+func show_terrain_break(cell: Vector2i) -> void:
+	var frames := _art.break_frames(cell) if _art != null else ([] as Array[Texture2D])
+	if frames.is_empty():
+		return
+	var sprite := Sprite2D.new()
+	sprite.texture = frames[0]
+	sprite.centered = false
+	sprite.scale = Vector2.ONE * float(Consts.TILE) / sprite.texture.get_width()
+	sprite.position = Vector2(cell) * Consts.TILE
+	sprite.set_meta(&"break_cell", cell)
+	_floor_sprites.add_child(sprite)
+	var tween := sprite.create_tween()
+	for f in range(1, frames.size()):
+		tween.tween_interval(BREAK_FRAME_TIME)
+		tween.tween_callback(sprite.set.bind(&"texture", frames[f]))
+	tween.tween_interval(BREAK_FRAME_TIME)
+	tween.tween_property(sprite, "modulate:a", 0.0, BREAK_FRAME_TIME)
+	tween.tween_callback(sprite.queue_free)
+
+
+## Undo / rewind: a bush that comes back must not have its break still playing over it.
+func stop_terrain_breaks() -> void:
+	for child in _floor_sprites.get_children():
+		if child.has_meta(&"break_cell"):
+			child.queue_free()
+
+
+## Break animations playing right now (tests).
+func terrain_breaks_playing() -> int:
+	var n := 0
+	for child in _floor_sprites.get_children():
+		if child.has_meta(&"break_cell") and not child.is_queued_for_deletion():
+			n += 1
+	return n
+
+
 func companions() -> CompanionView:
 	return _companions
 
 
 ## A cactus or scorpion a boulder fell on: its picture squashes flat and fades in a puff of sand.
-func show_crushed(cell: Vector2i, kind: SimTypes.Kind) -> void:
+## A scorpion with its own squashed picture lies flat under the boulder a moment, then fades.
+func show_crushed(cell: Vector2i, kind: SimTypes.Kind, facing_left := false) -> void:
 	var frames := _art.cactus_frames if kind == SimTypes.Kind.CACTUS else _art.scorpion_frames
 	var at := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 	_dust(at + Vector2(0, Consts.TILE * 0.3), 18)
+	if kind == SimTypes.Kind.SCORPION and _art.scorpion_squashed != null:
+		var flat := Sprite2D.new()
+		flat.texture = _art.scorpion_squashed
+		flat.scale = Vector2.ONE * float(Consts.TILE) / flat.texture.get_width()
+		flat.flip_h = facing_left
+		flat.position = at
+		_floor_sprites.add_child(flat)  # under the boulder that landed on it
+		var fade := flat.create_tween()
+		fade.tween_interval(SQUASHED_STAY)
+		fade.tween_property(flat, "modulate:a", 0.0, 0.5)
+		fade.tween_callback(flat.queue_free)
+		return
 	if frames.is_empty():
 		return
 	var sprite := Sprite2D.new()
