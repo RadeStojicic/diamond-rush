@@ -186,11 +186,25 @@ func _set_level(value: Node) -> void:
 		level.key_collected.connect(_on_key_collected)
 
 
-## The level waits until dialog_finished(): one tablet message per line, snake icon.
+## Who says a story line, with which face (PortraitFaces); lines not listed show the snake icon.
+const DIALOG_FACES := {
+	"r2_old_hero_0": &"hero_surprised",
+	"r2_old_hero_1": &"old_hero_cold",
+	"r2_old_hero_2": &"hero_sad",
+}
+
+
+## The level waits until dialog_finished(): one tablet message per line, with the speaker's face.
 func _on_dialog_requested(lines: PackedStringArray) -> void:
 	for i in lines.size():
 		var last := i == lines.size() - 1
-		_tablet.show_message(Texts.t(lines[i]), &"snake", "", _finish_dialog if last else Callable())
+		var done := _finish_dialog if last else Callable()
+		var face: StringName = DIALOG_FACES.get(lines[i], &"")
+		var text: String = level.get_text(lines[i]) if level != null and level.has_method("get_text") else Texts.t(lines[i])
+		if face != &"":
+			_tablet.show_line(text, face, done)
+		else:
+			_tablet.show_message(text, &"snake", "", done)
 
 
 func _finish_dialog() -> void:
@@ -297,7 +311,8 @@ func _sync_from_level(snap := false) -> void:
 
 
 func _refresh() -> void:
-	_fragment_label.text = "%d / %d" % [_collected, _total]
+	# spare fragments (room 1 has 18, room 2 has 16 for 15 needed) do not count past the gate's number
+	_fragment_label.text = "%d / %d" % [mini(_collected, _total), _total]
 	_fragment_label.visible = _total > 0
 	var n := Consts.ROOMS.find(_room_id) + 1
 	_room_banner.text = Texts.t("hud_room", { "n": n, "name": Texts.t("room_name_" + _room_id) }) if n > 0 else ""
@@ -570,8 +585,8 @@ func _load_fragment_art() -> void:
 	var icon := base.get_image()
 	icon.decompress()
 	icon.convert(Image.FORMAT_RGBA8)
-	var have := _main_colour(icon)
-	var want := _main_colour(room_tex.get_image())
+	var have := UiKit.main_colour(icon)
+	var want := UiKit.main_colour(room_tex.get_image())
 	if have.a == 0.0 or want.a == 0.0:
 		return
 	var hue_shift := want.h - have.h
@@ -579,7 +594,7 @@ func _load_fragment_art() -> void:
 	_fragment_color = Color.from_hsv(want.h, want.s * 0.45, 1.0)
 	if absf(wrapf(hue_shift, -0.5, 0.5)) < 0.03:
 		return   # already the right colour
-	_recolour(icon, Rect2i(Vector2i.ZERO, icon.get_size()), want.h, sat_ratio, -1.0)
+	UiKit.recolour(icon, Rect2i(Vector2i.ZERO, icon.get_size()), want.h, sat_ratio, -1.0)
 	_fragment_icon.texture = ImageTexture.create_from_image(icon)
 	if _bar != null and _bar.texture != null:
 		var bar := _bar.texture.get_image()
@@ -587,51 +602,8 @@ func _load_fragment_art() -> void:
 		bar.convert(Image.FORMAT_RGBA8)
 		# only the crystal's purples and pinks; the olive bar around it keeps its colour
 		var spot := Rect2i(Vector2i(FRAGMENT_ICON_POS) - Vector2i(6, 6), icon.get_size() + Vector2i(12, 12))
-		_recolour(bar, spot, want.h, sat_ratio, have.h)
+		UiKit.recolour(bar, spot, want.h, sat_ratio, have.h)
 		_bar.texture = ImageTexture.create_from_image(bar)
-
-
-## Gives the pixels of `rect` the hue `hue` and scales their saturation. With near_hue >= 0
-## only pixels within 0.2 of that hue (and not grey) change.
-static func _recolour(img: Image, rect: Rect2i, hue: float, sat_ratio: float, near_hue: float) -> void:
-	rect = rect.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
-	for y in range(rect.position.y, rect.end.y):
-		for x in range(rect.position.x, rect.end.x):
-			var c := img.get_pixel(x, y)
-			if c.a == 0.0:
-				continue
-			if near_hue >= 0.0 and (c.s < 0.12 or absf(wrapf(c.h - near_hue, -0.5, 0.5)) > 0.2):
-				continue
-			c.h = hue   # one hue for every pixel, so no stray highlight keeps the old colour
-			c.s = clampf(c.s * sat_ratio, 0.0, 1.0)
-			img.set_pixel(x, y, c)
-
-
-## Average colour of the clearly coloured pixels (hue averaged on the circle); alpha 0 if none.
-static func _main_colour(img: Image) -> Color:
-	if img == null:
-		return Color(0, 0, 0, 0)
-	img = img.duplicate() as Image
-	img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	var hx := 0.0
-	var hy := 0.0
-	var sat := 0.0
-	var val := 0.0
-	var n := 0
-	for y in img.get_height():
-		for x in img.get_width():
-			var c := img.get_pixel(x, y)
-			if c.a < 0.5 or c.s < 0.3 or c.v < 0.3:
-				continue
-			hx += cos(c.h * TAU)
-			hy += sin(c.h * TAU)
-			sat += c.s
-			val += c.v
-			n += 1
-	if n == 0:
-		return Color(0, 0, 0, 0)
-	return Color.from_hsv(fposmod(atan2(hy, hx) / TAU, 1.0), sat / n, val / n)
 
 
 ## Test helper: the sparkle colour of the fragment icon (follows the room's fragments).

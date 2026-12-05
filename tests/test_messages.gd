@@ -110,9 +110,10 @@ func test_room_texts_fill_in_for_missing_ids() -> void:
 	var on_shown := func(id: String) -> void: shown.append(id)
 	EventBus.message_shown.connect(on_shown)
 	level.load_room("room2")
-	for id in ["r2_msg_saved", "r2_escape", "r2_old_hero_1", "r2_old_hero_2"]:
+	for id in ["r2_msg_saved", "r2_escape", "r2_old_hero_0", "r2_old_hero_1", "r2_old_hero_2"]:
 		level._show_message(id)
-	assert_eq(shown.size(), 4, "all four shown")
+	assert_eq(shown.size(), 5, "all five shown")
+	assert_eq(level.get_text("r2_old_hero_0"), "Wait... someone is frozen in the ice!", "get_text reads the room texts too")
 	for i in shown.size():
 		var text := Texts.t(shown[i])
 		assert_true(not text.begins_with("r2_") and text.length() > 10, "a real sentence, got '%s'" % text)

@@ -80,7 +80,7 @@ const ICE_ESCAPE_MESSAGE := "r2_escape"
 ## A small jolt when thin ice gives way.
 const ICE_BREAK_SHAKE_PX := 3.0
 const ICE_BREAK_SHAKE_TIME := 0.12
-const FROZEN_HERO_MESSAGES: PackedStringArray = ["r2_old_hero_1", "r2_old_hero_2"]
+const FROZEN_HERO_MESSAGES: PackedStringArray = ["r2_old_hero_0", "r2_old_hero_1", "r2_old_hero_2"]
 
 ## The room's own fallback texts (levels/<room>.json "texts"), see _show_message.
 var _room_texts: Dictionary = {}
@@ -603,11 +603,20 @@ func _update_message_bubble() -> void:
 ## bare id; once B adds the id, texts.json wins.
 func _show_message(id: String) -> void:
 	if Texts.t(id) == id:
-		var lang: String = SaveData.language if is_instance_valid(SaveData) else "en"
-		var own: Dictionary = _room_texts.get(lang, {})
-		var english: Dictionary = _room_texts.get("en", {})
-		id = str(own.get(id, english.get(id, id)))
+		id = get_text(id)
 	EventBus.message_shown.emit(id)
+
+
+## Text of `id` in the player's language: data/texts.json, else this room's "texts" block
+## (levels/<room>.json), else the id itself. For B's dialog UI (dialog_requested gives ids).
+func get_text(id: String) -> String:
+	var text := Texts.t(id)
+	if text != id:
+		return text
+	var lang: String = SaveData.language if is_instance_valid(SaveData) else "en"
+	var own: Dictionary = _room_texts.get(lang, {})
+	var english: Dictionary = _room_texts.get("en", {})
+	return str(own.get(id, english.get(id, id)))
 
 
 ## The "texts" block of levels/<room>.json ({ lang: { id: text } }), or {}.
@@ -685,7 +694,7 @@ func _show_dialog_line() -> void:
 		_dialog_layer.add_child(panel)
 		add_child(_dialog_layer)
 	_dialog_layer.visible = true
-	_dialog_label.text = "%s\n[any key]" % Texts.t(_dialog[_dialog_index])
+	_dialog_label.text = "%s\n[any key]" % get_text(_dialog[_dialog_index])
 	_dialog_label.visible_ratio = 0.0
 	_dialog_label.create_tween().tween_property(_dialog_label, "visible_ratio", 1.0, 0.5)
 
@@ -797,6 +806,7 @@ func _emit(events: Array[Dictionary]) -> void:
 					EventBus.hero_died.emit(state.death_cause)
 			"key_collected":
 				_lock_time = maxf(CHEST_LOCK_TIME, _world.chest_reward_time())  # the hero lifts the reward
+				_input.clear()  # no key pressed during the walk onto the chest carries him off it
 				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
 				key_collected.emit(e["cell"])
 			"exit_locked":
@@ -838,6 +848,7 @@ func _emit(events: Array[Dictionary]) -> void:
 			"chest_opened":
 				# The fragments inside reach the HUD through the diamond_collected events that follow.
 				_lock_time = maxf(CHEST_LOCK_TIME, _world.chest_reward_time())  # the hero lifts the reward
+				_input.clear()  # no key pressed during the walk onto the chest carries him off it
 				if e["diamonds"] > 0:
 					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.456))  # the fragment icon in the HUD bar
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
@@ -882,8 +893,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				ice_escape_finished.emit()
 			"frozen_hero_found":
 				_camera.shake(3.0, 0.15)
-				for id in FROZEN_HERO_MESSAGES:
-					_show_message(id)
+				_start_dialog(FROZEN_HERO_MESSAGES)   # a short talk with faces; the sim waits for it
 				frozen_hero_found.emit(e["cell"])
 			"bat_killed":
 				_world.show_ice_shards(e["cell"])
