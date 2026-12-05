@@ -14,12 +14,18 @@ const FRAME_FPS := 10.0   # the designers' walk GIFs use 100 ms per frame
 ## hold: 120 ms per frame).
 const ANIM_FPS: Dictionary = {
 	&"idle": 5.5, &"idle_front": 5.5, &"idle_back": 5.5, &"idle_side": 5.5, &"push": 9.0, &"hold": 8.3,
+	&"lift": 6.25,
 }
 ## Per-frame length (x 1 / fps) where the GIF frames differ: the death GIF slows down and stays
 ## on the last frame (110,110,110,100,90,90,100,750 ms at 10 fps).
-const FRAME_DURATIONS: Dictionary = { &"die": [1.1, 1.1, 1.1, 1.0, 0.9, 0.9, 1.0, 7.5] }
+## Lift (chest reward, GIF 160 ms per frame): a quick crouch, a held squat, a fast spring up, then
+## the arms stay up.
+const FRAME_DURATIONS: Dictionary = {
+	&"die": [1.1, 1.1, 1.1, 1.0, 0.9, 0.9, 1.0, 7.5],
+	&"lift": [0.7, 0.6, 0.6, 1.2, 0.5, 0.5, 0.6, 8.0],
+}
 ## Animations that play once and stop on the last frame.
-const NO_LOOP: Array[StringName] = [&"win", &"die"]
+const NO_LOOP: Array[StringName] = [&"win", &"die", &"lift"]
 ## Moves the picture forward (toward the facing side) by this part of a tile, so the hands touch
 ## the boulder: the push art has a gap in front of the hands, the boulder art one behind it.
 const FORWARD_SHIFT: Dictionary = { &"push": 0.25 }
@@ -40,9 +46,10 @@ const FILE_NAMES: Dictionary = {
 	&"idle_back": ["idle_back"],
 	&"idle_side": ["idle_side"],
 	&"die": ["die", "hold_death"],   # crushed under the boulder (plays once)
+	&"lift": ["lift", "lifting_gem"],   # lifts a chest reward over his head (plays once)
 }
 const EXTRA_ANIMATIONS: Array[StringName] = [
-	&"climb_up", &"climb_down", &"idle_front", &"idle_back", &"idle_side", &"die",
+	&"climb_up", &"climb_down", &"idle_front", &"idle_back", &"idle_side", &"die", &"lift",
 ]
 ## A's renderer plays one "idle" and one "climb" for every direction (contract 7.3), so the pictures
 ## inside them are swapped to the view of the hero's last direction: up = back, down = front.

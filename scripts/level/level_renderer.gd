@@ -49,6 +49,13 @@ const WATER_WARN_TINT := Color(0.8, 0.9, 1.1)
 const REWARD_RISE_TIME := 0.36
 const REWARD_HOLD_TIME := 0.55
 const REWARD_FLY_TIME := 0.4
+## Chest reward (show_chest_reward): out of the chest in LIFT_RISE_TIME, shown over the head for
+## LIFT_HOLD_TIME once the arms are up; LIFT_GRIP_PX sinks it into the hands.
+const LIFT_RISE_TIME := 0.45   # only without lift frames: else it rises until the arms are up
+## Size of a lifted reward against its normal size (the hero is one tile tall).
+const LIFT_ITEM_SCALE := 0.62
+const LIFT_HOLD_TIME := 0.8
+const LIFT_GRIP_PX := 4.0
 ## Rotation plate art (assets/objects/rotation_plate): off, glow_1, glow_2, glow_3.
 const PLATE_DIR := "res://assets/objects/rotation_plate/"
 const PLATE_FILES: Array[String] = ["rotation_plate_off", "rotation_plate_glow_1", "rotation_plate_glow_2", "rotation_plate_glow_3"]
@@ -96,6 +103,8 @@ var _last_state: SimState = null
 var _used_rects: Dictionary[Texture2D, Rect2] = {}
 ## Background colour from the scene (themes without their own colour keep it).
 var _scene_background := Color.TRANSPARENT
+## Running chest reward (show_chest_reward), {} when none.
+var _lift: Dictionary = {}
 ## Hero blinks red until this time (s, Time.get_ticks_msec) after a snake bite.
 var _hurt_until := 0.0
 ## Plates outside their chamber (SimState.plates) drawn with the plate art: cell -> sprite.
@@ -128,6 +137,7 @@ func _ready() -> void:
 func rebuild(state: SimState) -> void:
 	end_rotation()
 	_hurt_until = 0.0
+	_end_lift(false)
 	for sprite: Sprite2D in _sprites.values():
 		_objects.remove_child(sprite)
 		sprite.queue_free()
@@ -170,6 +180,7 @@ func draw(state: SimState, alpha: float) -> void:
 	_friend.sync(state, alpha)
 	_sync_hero(state, alpha)
 	_rest_on_hero(state)
+	_update_lift()
 	if not state.hero_dead and WaterRules.rows_left(state) == 1:
 		_hero.modulate = _hero.modulate * WATER_WARN_TINT
 
@@ -330,71 +341,160 @@ func show_secret_reveal(cells: Array) -> void:
 		tween.chain().tween_callback(sprite.queue_free)
 
 
-## Key diamond out of the main chest (guide section 5): it rises one cell with a glow and a
-## sparkle burst, shines once, then flies to the HUD key slot at `hud` (level pixels).
+## Key diamond out of the main chest (guide section 5): the hero lifts it over his head
+## (show_chest_reward), then it flies to the HUD key slot at `hud` (level pixels).
 func show_key_reward(cell: Vector2i, hud: Vector2) -> void:
 	if _art == null:
 		return
-	var start := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
-	var top := start + Vector2(0, -Consts.TILE)
-	var base_scale := ThemeArt.ART_SCALE if not _art.key_frames.is_empty() else 0.5
-	var key := Sprite2D.new()
-	key.texture = _art.key_frames[0] if not _art.key_frames.is_empty() else PlaceholderArt.object_texture(SimTypes.Kind.BIG_DIAMOND)
-	key.position = start
-	key.scale = Vector2.ONE * base_scale * 0.4
-	var glow := Sprite2D.new()
-	glow.texture = _art.glow
-	glow.position = start
-	glow.scale = Vector2.ONE * 0.2
-	glow.modulate.a = 0.0
-	_overlay.add_child(glow)
-	_overlay.add_child(key)
-	var tween := key.create_tween().set_parallel()
-	tween.tween_property(key, "position", top, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(key, "scale", Vector2.ONE * base_scale, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	var g := glow.create_tween().set_parallel()
-	g.tween_property(glow, "position", top, REWARD_RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	g.tween_property(glow, "scale", Vector2.ONE * 0.9, REWARD_RISE_TIME)
-	g.tween_property(glow, "modulate:a", 1.0, REWARD_RISE_TIME)
-	g.chain().tween_interval(REWARD_HOLD_TIME)
-	g.chain().tween_property(glow, "modulate:a", 0.0, 0.25)
-	g.chain().tween_callback(glow.queue_free)
-	_sparkles(top, Color(0.75, 0.9, 1.0))
-	var shine := key.create_tween()
-	shine.tween_interval(REWARD_RISE_TIME)
-	for i in range(1, _art.key_frames.size()):
-		shine.tween_callback(func() -> void: key.texture = _art.key_frames[i])
-		shine.tween_interval(0.09)
-	shine.tween_callback(func() -> void: key.texture = _art.key_frames[0] if not _art.key_frames.is_empty() else key.texture)
-	shine.tween_interval(maxf(REWARD_HOLD_TIME - 0.09 * _art.key_frames.size(), 0.05))
-	_fly_to_hud(key, hud, shine)
+	var tex: Texture2D = _art.key_frames[0] if not _art.key_frames.is_empty() else PlaceholderArt.object_texture(SimTypes.Kind.BIG_DIAMOND)
+	var base := ThemeArt.ART_SCALE if not _art.key_frames.is_empty() else 0.5
+	show_chest_reward(cell, [tex], base * LIFT_ITEM_SCALE, Color(0.7, 0.9, 1.0), hud, _art.key_frames)
 
 
-## Fragments out of a gold chest (guide section 5): they pop out one after another and fly to
-## the HUD counter at `hud`.
+## Fragments out of a gold chest (guide section 5): the hero lifts them over his head as a small
+## fan (show_chest_reward), then they fly one after another to the HUD counter at `hud`.
 func show_fragment_burst(cell: Vector2i, count: int, hud: Vector2) -> void:
 	if _art == null:
 		return
-	var start := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	var textures: Array[Texture2D] = []
 	for i in count:
-		var piece := Sprite2D.new()
 		var tex := _art.fragment_frame(i * 3, 0.0, 0.0)
-		piece.texture = tex if tex != null else _art.diamond_frames[0]
-		piece.scale = Vector2.ONE * ThemeArt.ART_SCALE * 0.4
-		piece.position = start
-		piece.modulate.a = 0.0
-		_overlay.add_child(piece)
-		var spread := (i - (count - 1) * 0.5) * Consts.TILE * 0.7
-		var tween := piece.create_tween()
-		tween.tween_interval(i * 0.15)
-		tween.tween_property(piece, "modulate:a", 1.0, 0.01)
-		tween.tween_property(piece, "position", start + Vector2(spread, -Consts.TILE * 0.9), REWARD_RISE_TIME) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tween.parallel().tween_property(piece, "scale", Vector2.ONE * ThemeArt.ART_SCALE, REWARD_RISE_TIME) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tween.tween_interval(REWARD_HOLD_TIME * 0.6 + (count - 1 - i) * 0.15)
-		_fly_to_hud(piece, hud, tween)
-	_sparkles(start + Vector2(0, -Consts.TILE * 0.6), Color(0.85, 0.6, 1.0))
+		textures.append(tex if tex != null else _art.diamond_frames[0])
+	show_chest_reward(cell, textures, ThemeArt.ART_SCALE * LIFT_ITEM_SCALE * 0.9, Color(0.85, 0.6, 1.0), hud)
+
+
+## Seconds a chest reward keeps the hero busy (lift, hold, flight); the controller locks input.
+func chest_reward_time() -> float:
+	return _lift_up_time() + LIFT_HOLD_TIME + REWARD_FLY_TIME
+
+
+## "Item get": the hero (standing on the open chest) plays "lift"; the reward comes out of the
+## chest and rests in his hands as they rise, frame by frame (like the boulder on a crushed hero),
+## flashes when the arms are up, is shown for LIFT_HOLD_TIME, then flies to `hud`.
+## `shine`: optional frames cycled on a single reward (the key diamond's shine).
+func show_chest_reward(cell: Vector2i, textures: Array[Texture2D], tex_scale: float, color: Color, hud: Vector2, shine: Array[Texture2D] = []) -> void:
+	_end_lift(false)
+	var chest := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	var glow := Sprite2D.new()
+	glow.texture = _art.glow
+	glow.position = chest
+	glow.scale = Vector2.ONE * 0.2
+	glow.modulate = Color(color, 0.0)
+	_overlay.add_child(glow)
+	var rays := Sprite2D.new()   # a second, wider glow that turns slowly behind the reward
+	rays.texture = _art.glow
+	rays.position = chest
+	rays.scale = Vector2(1.2, 0.28)
+	rays.modulate = Color(color, 0.0)
+	_overlay.add_child(rays)
+	var items: Array[Sprite2D] = []
+	for tex in textures:
+		var item := Sprite2D.new()
+		item.texture = tex
+		item.position = chest
+		item.scale = Vector2.ONE * tex_scale * 0.3
+		_overlay.add_child(item)
+		items.append(item)
+	_lift = { "start": _now(), "chest": chest, "items": items, "scale": tex_scale, "glow": glow,
+		"rays": rays, "color": color, "hud": hud, "shine": shine, "up": _lift_up_time(), "flashed": false }
+	if _hero.sprite_frames != null and _hero.sprite_frames.has_animation(&"lift"):
+		_hero.play(&"lift")
+		_hero.frame = 0
+	_sparkles(chest + Vector2(0, -Consts.TILE * 0.3), color)
+
+
+func _lifting() -> bool:
+	return not _lift.is_empty()
+
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+## Time until the arms are fully up: every lift frame but the last.
+func _lift_up_time() -> float:
+	var frames := _hero.sprite_frames
+	if frames == null or not frames.has_animation(&"lift"):
+		return LIFT_RISE_TIME
+	var total := 0.0
+	for i in frames.get_frame_count(&"lift") - 1:
+		total += frames.get_frame_duration(&"lift", i)
+	return total / frames.get_animation_speed(&"lift")
+
+
+## Keeps the lifted reward in the hero's hands (called every frame from draw()).
+func _update_lift() -> void:
+	if _lift.is_empty():
+		return
+	var t := _now() - float(_lift["start"])
+	var up: float = _lift["up"]
+	var items: Array[Sprite2D] = _lift["items"]
+	var base: float = _lift["scale"]
+	# top of the hero's picture this frame = where his hands are once they are raised
+	var frame := _hero.sprite_frames.get_frame_texture(_hero.animation, _hero.frame) if _hero.sprite_frames != null else null
+	var hands := _hero.position.y - Consts.TILE * 0.5
+	if frame != null:
+		var origin := -frame.get_size() * 0.5 if _hero.centered else Vector2.ZERO
+		hands = _hero.position.y + (_hero.offset.y + origin.y + _used_rect(frame).position.y) * _hero.scale.y
+	# out of the chest while he crouches, into his hands exactly when the arms are up
+	var rise := clampf(t / up, 0.0, 1.0)
+	rise = rise * rise * (3.0 - 2.0 * rise)
+	var pop := 1.0 + 0.3 * exp(-maxf(t - up, 0.0) * 9.0) * (1.0 if t >= up else 0.0)
+	var bob := sin(maxf(t - up, 0.0) * 6.0) * 1.5 if t >= up else 0.0
+	var n := items.size()
+	var centre := Vector2.ZERO
+	for i in n:
+		var item := items[i]
+		var off := i - (n - 1) * 0.5
+		var size := item.texture.get_size().y * base if item.texture != null else Consts.TILE * 0.5
+		var rest := Vector2(_hero.position.x + off * Consts.TILE * 0.42,
+			hands - size * 0.42 + LIFT_GRIP_PX + absf(off) * Consts.TILE * 0.12 + bob)
+		item.position = (_lift["chest"] as Vector2).lerp(rest, rise)
+		item.scale = Vector2.ONE * base * lerpf(0.3, 1.0, rise) * pop
+		item.rotation = off * 0.18 * rise
+		centre += item.position / n
+	var shine: Array[Texture2D] = _lift["shine"]
+	if n == 1 and shine.size() > 1 and t >= up:
+		items[0].texture = shine[int((t - up) / 0.09) % shine.size()]
+	var glow: Sprite2D = _lift["glow"]
+	var rays: Sprite2D = _lift["rays"]
+	var color: Color = _lift["color"]
+	glow.position = centre
+	rays.position = centre
+	glow.modulate = Color(color, clampf(t / up, 0.0, 1.0) * (0.85 + 0.15 * sin(t * 10.0)))
+	glow.scale = Vector2.ONE * lerpf(0.25, 0.75, rise) * pop
+	rays.modulate = Color(color, 0.55 * clampf((t - up) / 0.2, 0.0, 1.0))
+	rays.rotation = t * 1.4
+	if t >= up and not _lift["flashed"]:
+		_lift["flashed"] = true
+		_sparkles(centre, color)
+		_sparkles(centre, Color.WHITE)
+		_hero.modulate = Color(1.6, 1.6, 1.6)
+	if t >= up + LIFT_HOLD_TIME:
+		_end_lift(true)
+
+
+## Ends the lift: the rewards fly to the HUD (`fly`) or are dropped (room reloaded / next chest).
+func _end_lift(fly: bool) -> void:
+	if _lift.is_empty():
+		return
+	var items: Array[Sprite2D] = _lift["items"]
+	for fx: Sprite2D in [_lift["glow"], _lift["rays"]]:
+		if is_instance_valid(fx):
+			var g := fx.create_tween()
+			g.tween_property(fx, "modulate:a", 0.0, 0.2)
+			g.tween_callback(fx.queue_free)
+	for i in items.size():
+		var item := items[i]
+		if not is_instance_valid(item):
+			continue
+		if not fly:
+			item.queue_free()
+			continue
+		var tween := item.create_tween()
+		tween.tween_interval(i * 0.08)
+		_fly_to_hud(item, _lift["hud"], tween)
+	_lift = {}
 
 
 ## Appends "fly to `hud`, shrink, fade, free" to `tween` for `sprite`.
@@ -941,7 +1041,7 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 		_hero.flip_h = hero.facing.x < 0
 	var crushed := state.hero_dead and state.death_cause == "crushed"
 	if not animation_locked:
-		_play_hero(&"die" if crushed else hero_animation(hero))
+		_play_hero(&"die" if crushed else (&"lift" if _lifting() and not state.hero_dead else hero_animation(hero)))
 	# Crushed: B's die animation, untinted. Other deaths: placeholder red until B's glitch effect.
 	if crushed:
 		_hero.modulate = Color.WHITE

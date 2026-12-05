@@ -25,11 +25,16 @@ const PORTRAIT_POS := Vector2(28, 11)
 const HEART_POS: Array[Vector2] = [Vector2(185, 35), Vector2(253, 35), Vector2(321, 35)]
 const FRAGMENT_ICON_POS := Vector2(537, 31)
 const FRAGMENT_BOX := Rect2(596, 51, 93, 29)
-const KEY_CENTER := Vector2(735, 62)
-const KEY_SIZE := 54.0
+## Centre and size of the diamond outline on bar.png (57 x 49 px around 735.5, 66.5); the key
+## pictures are 96 px with an 80 x 68 diamond in the middle, so 68 px fills the outline.
+const KEY_CENTER := Vector2(735.5, 66.5)
+const KEY_SIZE := 68.0
 const GEM_POS: Array[Vector2] = [Vector2(978, 48), Vector2(1020, 48), Vector2(1064, 48)]
 const GEM_FILES: Array[String] = ["gem_green", "gem_blue", "gem_purple"]
 const NEEDLE_POS := Vector2(1160, 40)
+## Seconds from key_collected until the diamond's flight reaches the bar (lift + hold + flight).
+const KEY_ARRIVAL := 1.9
+## Fallback key pictures when the level gives none (get_key_textures(): the room's key colour).
 const KEY_ICON := "res://assets/objects/diamond_blue_big.png"
 const KEY_SHINE := "res://assets/objects/diamond_blue_big_shine_%d.png"
 const TEXT_COLOR := Color("#ECE2C4")
@@ -46,13 +51,16 @@ var level: Node = null:  # LevelController (LevelAPI, contract 7.4); set by main
 	set = _set_level
 
 var _top: Control
+var _bar: TextureRect   # bar.png; its painted fragment crystal is recoloured per room
 var _portrait: TextureRect
 var _hearts: Array[TextureRect] = []
 var _hearts_empty: Array[TextureRect] = []
 var _fragment_icon: TextureRect
 var _fragment_label: Label
 var _key: TextureRect
-var _key_frames: Array[Texture2D] = []
+var _fragment_color := Color("#D9A6FF")  # sparkle colour, follows the room's fragments
+var _key_icon: Texture2D = null          # still picture of the room's key diamond
+var _key_frames: Array[Texture2D] = []  # its shine frames
 var _gems: Array[TextureRect] = []
 var _needle: TextureRect
 var _buttons: Control
@@ -205,6 +213,8 @@ func _on_room_loaded(room_id: String) -> void:
 	_tablet.clear()
 	_exit_cell = _find_exit()
 	_needle_spin = 0.0
+	_load_key_art()
+	_load_fragment_art()
 	_sync_from_level(true)
 	_slide_in()
 
@@ -217,7 +227,7 @@ func _on_diamond_collected(_cell: Vector2i, collected: int, total: int) -> void:
 	_bump(_fragment_icon, 1.45)
 	_bump(_fragment_label, 1.3)
 	_bump(_portrait, 1.08)
-	_sparkle(FRAGMENT_ICON_POS + _fragment_icon.size / 2, Color("#D9A6FF"), 8)
+	_sparkle(FRAGMENT_ICON_POS + _fragment_icon.size / 2, _fragment_color, 8)
 	if reached:
 		_sparkle(FRAGMENT_BOX.get_center(), TEXT_GOLD, 16)
 
@@ -240,13 +250,13 @@ func _on_key_collected(_cell: Vector2i) -> void:
 	if _has_key:
 		return
 	_has_key = true
-	# the diamond arrives with the level's reward flight, then drops into the slot
+	# the hero lifts the diamond over his head first; it drops into the slot when its flight lands
 	_key.visible = true
 	_key.scale = Vector2.ONE * 2.2
 	_key.modulate = Color(3, 3, 3, 0)
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_key, "scale", Vector2.ONE, 0.45).set_delay(0.75).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_key, "modulate", Color.WHITE, 0.45).set_delay(0.75)
+	tw.tween_property(_key, "scale", Vector2.ONE, 0.45).set_delay(KEY_ARRIVAL).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_key, "modulate", Color.WHITE, 0.45).set_delay(KEY_ARRIVAL)
 	tw.chain().tween_callback(func() -> void:
 		_sparkle(KEY_CENTER, Color("#9EE7FF"), 14)
 		_bump(_portrait, 1.1))
@@ -321,7 +331,8 @@ func _build_bar() -> void:
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top.size = BAR_SIZE
 	anchor.add_child(_top)
-	_top.add_child(_art("bar", Vector2.ZERO))
+	_bar = _art("bar", Vector2.ZERO)
+	_top.add_child(_bar)
 	_portrait = _art("portrait", PORTRAIT_POS)
 	_top.add_child(_portrait)
 	for i in HEART_POS.size():
@@ -339,7 +350,6 @@ func _build_bar() -> void:
 	_top.add_child(_fragment_label)
 
 	_key = TextureRect.new()
-	_key.texture = load(KEY_ICON) if ResourceLoader.exists(KEY_ICON) else null
 	_key.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_key.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_key.size = Vector2(KEY_SIZE, KEY_SIZE)
@@ -348,10 +358,8 @@ func _build_bar() -> void:
 	_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_key.visible = false
 	_top.add_child(_key)
-	for i in range(1, 5):
-		var path := KEY_SHINE % i
-		if ResourceLoader.exists(path):
-			_key_frames.append(load(path))
+	_load_key_art()
+	_load_fragment_art()
 
 	for i in GEM_POS.size():
 		var gem := _art(GEM_FILES[i], GEM_POS[i])
@@ -517,8 +525,118 @@ func _animate_key() -> void:
 	var frame := int(t / 0.08)
 	if frame < _key_frames.size():
 		_key.texture = _key_frames[frame]
-	elif ResourceLoader.exists(KEY_ICON):
-		_key.texture = load(KEY_ICON)
+	else:
+		_key.texture = _key_icon
+
+
+## Key pictures in the room's key colour (red in the Ice Hall), else the blue files.
+func _load_key_art() -> void:
+	var textures: Array[Texture2D] = []
+	if level != null and level.has_method("get_key_textures"):
+		textures = level.get_key_textures()
+	if textures.is_empty():
+		for path in [KEY_ICON] + Array(range(1, 5)).map(func(i: int) -> String: return KEY_SHINE % i):
+			if ResourceLoader.exists(path):
+				textures.append(load(path))
+	_key_icon = textures[0] if not textures.is_empty() else null
+	_key_frames = textures.slice(1)
+	if _key != null:
+		_key.texture = _key_icon
+
+
+## Test helper: the picture the key slot shows when still.
+func key_texture() -> Texture2D:
+	return _key_icon
+
+
+## The bar's fragment icon recoloured to the room's fragments (get_fragment_texture()): same
+## shape, their hue and saturation. bar.png has the same crystal painted under the icon, so that
+## spot of the bar is recoloured too. Room 1 keeps the purple pictures as drawn.
+func _load_fragment_art() -> void:
+	var path := ART + "fragment_icon.png"
+	var bar_path := ART + "bar.png"
+	if _fragment_icon == null or not ResourceLoader.exists(path):
+		return
+	var base := load(path) as Texture2D
+	_fragment_icon.texture = base
+	if _bar != null and ResourceLoader.exists(bar_path):
+		_bar.texture = load(bar_path)
+	_fragment_color = Color("#D9A6FF")
+	var room_tex: Texture2D = null
+	if level != null and level.has_method("get_fragment_texture"):
+		room_tex = level.get_fragment_texture()
+	if room_tex == null:
+		return
+	var icon := base.get_image()
+	icon.decompress()
+	icon.convert(Image.FORMAT_RGBA8)
+	var have := _main_colour(icon)
+	var want := _main_colour(room_tex.get_image())
+	if have.a == 0.0 or want.a == 0.0:
+		return
+	var hue_shift := want.h - have.h
+	var sat_ratio := want.s / maxf(have.s, 0.01)
+	_fragment_color = Color.from_hsv(want.h, want.s * 0.45, 1.0)
+	if absf(wrapf(hue_shift, -0.5, 0.5)) < 0.03:
+		return   # already the right colour
+	_recolour(icon, Rect2i(Vector2i.ZERO, icon.get_size()), want.h, sat_ratio, -1.0)
+	_fragment_icon.texture = ImageTexture.create_from_image(icon)
+	if _bar != null and _bar.texture != null:
+		var bar := _bar.texture.get_image()
+		bar.decompress()
+		bar.convert(Image.FORMAT_RGBA8)
+		# only the crystal's purples and pinks; the olive bar around it keeps its colour
+		var spot := Rect2i(Vector2i(FRAGMENT_ICON_POS) - Vector2i(6, 6), icon.get_size() + Vector2i(12, 12))
+		_recolour(bar, spot, want.h, sat_ratio, have.h)
+		_bar.texture = ImageTexture.create_from_image(bar)
+
+
+## Gives the pixels of `rect` the hue `hue` and scales their saturation. With near_hue >= 0
+## only pixels within 0.2 of that hue (and not grey) change.
+static func _recolour(img: Image, rect: Rect2i, hue: float, sat_ratio: float, near_hue: float) -> void:
+	rect = rect.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a == 0.0:
+				continue
+			if near_hue >= 0.0 and (c.s < 0.12 or absf(wrapf(c.h - near_hue, -0.5, 0.5)) > 0.2):
+				continue
+			c.h = hue   # one hue for every pixel, so no stray highlight keeps the old colour
+			c.s = clampf(c.s * sat_ratio, 0.0, 1.0)
+			img.set_pixel(x, y, c)
+
+
+## Average colour of the clearly coloured pixels (hue averaged on the circle); alpha 0 if none.
+static func _main_colour(img: Image) -> Color:
+	if img == null:
+		return Color(0, 0, 0, 0)
+	img = img.duplicate() as Image
+	img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var hx := 0.0
+	var hy := 0.0
+	var sat := 0.0
+	var val := 0.0
+	var n := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.s < 0.3 or c.v < 0.3:
+				continue
+			hx += cos(c.h * TAU)
+			hy += sin(c.h * TAU)
+			sat += c.s
+			val += c.v
+			n += 1
+	if n == 0:
+		return Color(0, 0, 0, 0)
+	return Color.from_hsv(fposmod(atan2(hy, hx) / TAU, 1.0), sat / n, val / n)
+
+
+## Test helper: the sparkle colour of the fragment icon (follows the room's fragments).
+func fragment_colour() -> Color:
+	return _fragment_color
 
 
 func _animate_fragments() -> void:
