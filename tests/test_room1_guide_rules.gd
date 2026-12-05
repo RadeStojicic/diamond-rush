@@ -131,3 +131,34 @@ func test_friend_snake_is_freed_by_cutting_a_bush_next_to_it() -> void:
 	_run(s, 20)
 	assert_eq(s.hero.cell, Vector2i(5, 1), "hero walked to the end")
 	assert_true(s.friend.cell.x >= 3 and s.friend.cell.x <= 4, "snake 1-2 cells behind: %s" % s.friend.cell)
+
+
+
+## Room 1 without the trap: the snake is freed far from the hidden chest (top left) and the hero
+## walks round to the chest another way, never through the trap door.
+const NO_TRAP_LEVEL := "############\n#H---------#\n#----------#\n#----------#\n#--------F-#\n#--------.P#\n###KQ#######\n#----------#\n############"
+const NO_TRAP_JSON := "{\"friend\": {\"trigger\": {\"x\": 3, \"y\": 5}, \"crack\": {\"x\": 3, \"y\": 6}, \"inside\": {\"x\": 3, \"y\": 7}, \"door\": {\"x\": 4, \"y\": 6}, \"reveal\": {\"x\": 1, \"y\": 1}, \"path\": [[3, 1], [2, 1]]}}"
+
+
+func test_friend_snake_opens_the_hidden_chest_without_the_trap() -> void:
+	var s := _state(NO_TRAP_LEVEL, NO_TRAP_JSON)
+	var chest := s.object_at(Vector2i(1, 1))
+	assert_true(chest != null and HeroRules.is_chest_hidden(chest), "the chest starts hidden")
+	var events := _run(s, 12, SimInput.new(Vector2i.LEFT))   # cuts the bush next to the snake
+	assert_eq(s.friend.state, SimFriend.State.FOLLOW, "freed, follows")
+	events.append_array(_run(s, 40, SimInput.new(Vector2i.UP)))     # up to the top row
+	events.append_array(_run(s, 100, SimInput.new(Vector2i.LEFT)))  # along it to the chest
+	events.append_array(_run(s, 60))
+	assert_true(_types(events).has("hidden_chest_revealed"), "the snake bit the chest open")
+	assert_true(not HeroRules.is_chest_hidden(chest), "the chest shows")
+	assert_true(not _types(events).has("door_opened"), "the trap door was never used")
+	assert_eq(s.friend.state, SimFriend.State.IDLE, "then it rests")
+	assert_eq(s.friend.cell, Vector2i(2, 1), "it bit from the end of its guide path")
+
+
+func test_friend_snake_keeps_following_away_from_the_hidden_chest() -> void:
+	var s := _state(NO_TRAP_LEVEL, NO_TRAP_JSON)
+	_run(s, 12, SimInput.new(Vector2i.LEFT))
+	_run(s, 60)
+	assert_eq(s.friend.state, SimFriend.State.FOLLOW, "still following")
+	assert_true(HeroRules.is_chest_hidden(s.object_at(Vector2i(1, 1))), "the chest stays hidden")

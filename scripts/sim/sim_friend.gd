@@ -19,6 +19,9 @@ var trail: Array[Vector2i] = []
 var path_index := -1
 ## GUIDE: furthest path index the hero has reached.
 var hero_index := -1
+## FOLLOW: the way to the hidden chest when the hero brought the snake there without the trap
+## (FriendRules.SEEK_NEAR); walked to its end, then REVEAL.
+var route: Array[Vector2i] = []
 
 
 func is_active() -> bool:
@@ -40,4 +43,5 @@ func duplicate_friend() -> SimFriend:
 	copy.trail = trail.duplicate()
 	copy.path_index = path_index
 	copy.hero_index = hero_index
+	copy.route = route.duplicate()
 	return copy
