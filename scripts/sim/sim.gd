@@ -34,6 +34,10 @@ extends RefCounted
 ##     ice_hole_opened, ice_escape_finished, frozen_hero_found, old_hero_thaw (IceEscapeRules; all with cell);
 ##     hero_died cause "fall" (the escape's hole opened under him)
 ##   { type: "checkpoint_reached", cell: Vector2i, index: int }   (CheckpointRules)
+##   room 3: hero_bitten cause "cactus" / "scorpion"; cactus_crushed, scorpion_killed (GravityRules);
+##     sun_door_locked (HeroRules); sun_plate_pressed, sun_plate_released, sun_door_opened,
+##     sun_door_closed (SunDoorRules); trap_started, sun_door_slammed, trap_step { step, left, right },
+##     trap_stopped (SpikeWallRules); hero_died cause "spikes"; all with cell unless noted
 ## LevelController is the only place that turns them into EventBus signals (contract 7.2).
 ## While a rotation is ready the sim does nothing until RotationRules.apply() is called.
 
@@ -44,8 +48,13 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 		return events
 	state.tick += 1
 	GravityRules.tick(state, events)
+	var hero_before := state.hero.cell
 	HeroRules.tick(state, input, events)
+	FollowerRules.after_hero(state, hero_before)
 	HeroRules.update_hold(state, events)
+	MirageRules.tick(state)
+	SunDoorRules.tick(state, events)
+	SpikeWallRules.tick(state, events)
 	CheckpointRules.tick(state, events)
 	IcicleRules.tick(state, events)
 	SnakeRules.tick(state, events)

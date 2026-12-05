@@ -127,6 +127,14 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 					state.add_object(SimTypes.Kind.ICICLE, cell, 0)  # hangs: not in the grid
 				SimTypes.CHAR_BAT:
 					state.add_object(SimTypes.Kind.BAT, cell).dir = SimTypes.BAT_START_DIR
+				SimTypes.CHAR_CACTUS:
+					state.add_object(SimTypes.Kind.CACTUS, cell)
+				SimTypes.CHAR_SCORPION:
+					state.add_object(SimTypes.Kind.SCORPION, cell).dir = SimTypes.SCORPION_START_DIR
+				SimTypes.CHAR_SUN_PLATE:
+					state.sun_plates.append(cell)
+				SimTypes.CHAR_SUN_DOOR:
+					state.set_terrain(cell, SimTypes.Terrain.SUN_DOOR)
 				SimTypes.CHAR_ICE:
 					# Cells already taken belong to a block that starts above or to the left.
 					if state.object_id_at(cell) == -1:
@@ -140,6 +148,16 @@ static func parse(id: String, txt: String, json_text: String = "", txt_source: S
 		var json_error := _apply_json(state, json_text, json_source)
 		if not json_error.is_empty():
 			return Result.fail(json_error)
+	for i in state.terrain.size():
+		if state.terrain[i] == SimTypes.Terrain.SUN_DOOR and SunDoorRules.door_at(state, state.cell_at(i)) < 0:
+			var door := state.cell_at(i)
+			return Result.fail("%s:%d:%d: stone door 'M' has no entry in %s doors" % [txt_source, door.y + 1, door.x + 1, json_source])
+	for plate in state.sun_plates:
+		var used := false
+		for door in state.sun_doors:
+			used = used or (door["plates"] as Array).has(plate)
+		if not used:
+			return Result.fail("%s:%d:%d: sun plate 'W' belongs to no door in %s doors" % [txt_source, plate.y + 1, plate.x + 1, json_source])
 	for cell in message_walls:
 		if state.messages[state.index(cell)].is_empty():
 			return Result.fail("%s:%d:%d: message wall 'N' has no entry in %s messages" % [txt_source, cell.y + 1, cell.x + 1, json_source])
@@ -351,6 +369,12 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 		var error := _read_friend(state, data["friend"], source + ": friend")
 		if not error.is_empty():
 			return error
+
+	for key: String in ["doors", "mirage", "follower", "trap"]:
+		if data.has(key):
+			var room3_error := _read_room3(state, key, data[key], "%s: %s" % [source, key])
+			if not room3_error.is_empty():
+				return room3_error
 	return ""
 
 
@@ -457,6 +481,100 @@ static func _read_friend(state: SimState, friend: Variant, where: String) -> Str
 				return "%s.path[%d]: %s is not next to the cell before it" % [where, i, c]
 		state.friend_path.append(c)
 	return ""
+
+
+## Room 3 blocks (README_LEVEL3):
+##   "doors":    [{ "x", "y", "plates": [{ "x", "y" }, ...], "fragments": n }]  ('M' cells, 'W' plates)
+##   "mirage":   { "delay": ticks, "x", "y", "w", "h" }   (the zone it shows and presses plates in)
+##   "follower": { "x", "y" }                             (the old hero's start)
+##   "trap":     { "x", "y", "w", "h", "door": { "x", "y" }, "ticks": n }   (the spiked-wall floor)
+static func _read_room3(state: SimState, key: String, value: Variant, where: String) -> String:
+	match key:
+		"doors":
+			if not (value is Array):
+				return "%s: must be a list" % where
+			for i in (value as Array).size():
+				var entry: Variant = value[i]
+				var at := "%s[%d]" % [where, i]
+				if not (entry is Dictionary):
+					return "%s: must be an object" % at
+				var cell_or_error: Variant = _read_cell(entry, at)
+				if cell_or_error is String:
+					return cell_or_error
+				var cell: Vector2i = cell_or_error
+				if not state.in_bounds(cell) or state.get_terrain(cell) != SimTypes.Terrain.SUN_DOOR:
+					return "%s: %s is not a stone door 'M'" % [at, cell]
+				if SunDoorRules.door_at(state, cell) >= 0:
+					return "%s: door %s twice" % [at, cell]
+				var plates: Array[Vector2i] = []
+				var list: Variant = (entry as Dictionary).get("plates")
+				if not (list is Array) or (list as Array).is_empty():
+					return "%s.plates: must be a non-empty list" % at
+				for j in (list as Array).size():
+					var plate_or_error: Variant = _read_cell(list[j] if list[j] is Dictionary else {}, "%s.plates[%d]" % [at, j])
+					if plate_or_error is String:
+						return plate_or_error
+					if not state.sun_plates.has(plate_or_error):
+						return "%s.plates[%d]: %s is not a sun plate 'W'" % [at, j, plate_or_error]
+					plates.append(plate_or_error)
+				var fragments: Variant = (entry as Dictionary).get("fragments", 0)
+				if not _is_whole_number(fragments) or int(fragments) < 0 or int(fragments) > state.diamonds_total:
+					return "%s.fragments: must be 0..%d" % [at, state.diamonds_total]
+				state.sun_doors.append({ "cell": cell, "plates": plates, "fragments": int(fragments) })
+		"mirage":
+			var zone_or_error: Variant = _read_rect_in(state, value, where)
+			if zone_or_error is String:
+				return zone_or_error
+			var delay: Variant = (value as Dictionary).get("delay")
+			if not _is_whole_number(delay) or int(delay) < 1:
+				return "%s.delay: must be a whole number of ticks >= 1" % where
+			state.mirage_zone = zone_or_error
+			state.mirage_delay = int(delay)
+		"follower":
+			var cell_or_error: Variant = _read_cell(value if value is Dictionary else {}, where)
+			if cell_or_error is String:
+				return cell_or_error
+			if not state.in_bounds(cell_or_error) or not HeroRules.can_enter(state, cell_or_error):
+				return "%s: %s is not open floor" % [where, cell_or_error]
+			state.follower = cell_or_error
+		"trap":
+			var zone_or_error: Variant = _read_rect_in(state, value, where)
+			if zone_or_error is String:
+				return zone_or_error
+			var door_or_error: Variant = _read_cell((value as Dictionary).get("door", {}), where + ".door")
+			if door_or_error is String:
+				return door_or_error
+			var door := SunDoorRules.door_at(state, door_or_error)
+			if door < 0:
+				return "%s.door: %s is not one of the doors" % [where, door_or_error]
+			var ticks: Variant = (value as Dictionary).get("ticks", state.trap_ticks)
+			if not _is_whole_number(ticks) or int(ticks) < 1:
+				return "%s.ticks: must be a whole number >= 1" % where
+			state.trap_zone = zone_or_error
+			state.trap_door = door
+			state.trap_ticks = int(ticks)
+	return ""
+
+
+## Rect2i from { "x", "y", "w", "h" } inside the level, or an error String.
+static func _read_rect_in(state: SimState, value: Variant, where: String) -> Variant:
+	var rect: Variant = _read_rect(value, where)
+	if rect is Rect2i and not Rect2i(0, 0, state.width, state.height).encloses(rect):
+		return "%s: %s is outside the level" % [where, rect]
+	return rect
+
+
+static func _read_rect(value: Variant, where: String) -> Variant:
+	if not (value is Dictionary):
+		return "%s: must be an object" % where
+	var origin_or_error: Variant = _read_cell(value, where)
+	if origin_or_error is String:
+		return origin_or_error
+	var w: Variant = (value as Dictionary).get("w")
+	var h: Variant = (value as Dictionary).get("h")
+	if not _is_whole_number(w) or not _is_whole_number(h) or int(w) < 1 or int(h) < 1:
+		return "%s: w and h must be whole numbers >= 1" % where
+	return Rect2i(origin_or_error, Vector2i(int(w), int(h)))
 
 
 ## Returns Vector2i(x, y) from an {"x":…, "y":…} object, or an error String.

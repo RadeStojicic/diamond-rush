@@ -7,7 +7,10 @@ extends RefCounted
 ## New kinds are only ever appended (the numbers are part of the contract).
 ## ICICLE hangs in its cell without filling it (footprint 0: not in the grid, the hero and bats pass
 ## under it) until it falls (IcicleRules). BAT: the ice-room enemy, flies up and down (BatRules).
-enum Kind { EMPTY, WALL, DIRT, BOULDER, DIAMOND, SNAKE, ICE, BIG_DIAMOND, CHEST_GOLD, CHEST_BLUE, ICICLE, BAT }
+## Room 3 (tomb): CACTUS is solid, walking into it costs a heart, a falling boulder crushes it and
+## falls on. SCORPION patrols like the room 1 snake (SnakeRules), a bit faster.
+enum Kind { EMPTY, WALL, DIRT, BOULDER, DIAMOND, SNAKE, ICE, BIG_DIAMOND, CHEST_GOLD, CHEST_BLUE, ICICLE, BAT,
+	CACTUS, SCORPION }
 
 ## Floor markings under the object layer.
 enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
@@ -24,7 +27,10 @@ enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
 ## icicle falling into it fills it (floor again). Unbroken thin ice holds objects up like a floor.
 ## ESCAPE_ICE: the cracked path the escape front breaks after the red diamond (walkable until then).
 ## FROZEN: the old hero in an ice block, solid for everything.
-enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR, MESSAGE, THIN_ICE, THIN_ICE_CRACKED, ICE_HOLE, ESCAPE_ICE, FROZEN }
+## Room 3: SUN_DOOR is a closed stone door, solid for everything; it opens (NONE) while all its sun
+## plates are pressed (SunDoorRules) and closes again when one is let go.
+enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR, MESSAGE, THIN_ICE, THIN_ICE_CRACKED, ICE_HOLE, ESCAPE_ICE, FROZEN,
+	SUN_DOOR }
 
 const UP := Vector2i(0, -1)
 const DOWN := Vector2i(0, 1)
@@ -32,7 +38,7 @@ const LEFT := Vector2i(-1, 0)
 const RIGHT := Vector2i(1, 0)
 const DIRS: Array[Vector2i] = [UP, DOWN, LEFT, RIGHT]
 
-const THEMES: Array[String] = ["jungle", "ice", "memory"]
+const THEMES: Array[String] = ["jungle", "ice", "memory", "tomb"]
 const DEFAULT_THEME := "jungle"
 
 ## Ticks the hero spends turning in place before it can walk (Plan A: 3).
@@ -45,6 +51,8 @@ const ROLL_WOBBLE_TICKS := 4
 const SNAKE_START_DIR := Vector2i(-1, 0)
 ## Ice bats fly up and down, starting downwards.
 const BAT_START_DIR := Vector2i(0, 1)
+## Scorpions start walking right (room 3 guide).
+const SCORPION_START_DIR := Vector2i(1, 0)
 
 ## Side length of the ice block (always 2×2, contract 7.5).
 const ICE_SIZE := 2
@@ -89,4 +97,9 @@ const CHAR_ESCAPE_ICE := "Z"
 const CHAR_ICICLE := "V"
 const CHAR_BAT := "A"
 const CHAR_FROZEN := "U"
-const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQNTZVAU"
+## Room 3 guide additions (levels/tools/convert_room3_map.py writes them).
+const CHAR_CACTUS := "C"
+const CHAR_SCORPION := "Y"
+const CHAR_SUN_PLATE := "W"
+const CHAR_SUN_DOOR := "M"
+const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQNTZVAUCYWM"

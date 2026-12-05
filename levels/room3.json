@@ -1,0 +1,57 @@
+{
+  "theme": "tomb",
+  "fragments_needed": 15,
+  "messages": [
+    { "x": 3, "y": 21, "id": "r3_msg_climb", "style": "paper" },
+    { "x": 19, "y": 10, "id": "r3_msg_mirage", "style": "paper" }
+  ],
+  "checkpoints": [
+    { "x": 31, "y": 20 },
+    { "x": 7, "y": 15 },
+    { "x": 24, "y": 9 }
+  ],
+  "doors": [
+    { "x": 7, "y": 16, "plates": [{ "x": 5, "y": 20 }] },
+    { "x": 24, "y": 10, "plates": [{ "x": 8, "y": 15 }, { "x": 14, "y": 14 }], "fragments": 15 }
+  ],
+  "mirage": { "delay": 140, "x": 7, "y": 11, "w": 22, "h": 5 },
+  "follower": { "x": 1, "y": 24 },
+  "trap": { "x": 11, "y": 5, "w": 14, "h": 5, "door": { "x": 24, "y": 10 }, "ticks": 50 },
+  "look": {
+    "background": "#281808",
+    "decor": [
+      { "x": 17, "y": 2, "w": 2, "h": 2, "art": "tomb_altar_2x2" },
+      { "x": 15, "y": 2, "w": 1, "h": 2, "art": "anubis_tile" },
+      { "x": 20, "y": 2, "w": 1, "h": 2, "art": "anubis_tile", "flip": true }
+    ],
+    "sunbeams": [
+      { "x": 15, "y": 1, "w": 6, "h": 3 },
+      { "x": 14, "y": 11, "w": 9, "h": 5 },
+      { "x": 12, "y": 17, "w": 11, "h": 4 },
+      { "x": 1, "y": 22, "w": 7, "h": 3 }
+    ],
+    "outline": [[0, 22], [3, 22], [3, 17], [6, 17], [6, 11], [10, 11], [10, 5], [14, 5], [14, 1],
+      [22, 1], [22, 5], [26, 5], [26, 11], [30, 11], [30, 17], [33, 17], [33, 22], [36, 22]],
+    "cave_tint": "#9E9994"
+  },
+  "texts": {
+    "en": {
+      "r3_old_hero_start": "I'm coming with you. I want to see the light.",
+      "r3_msg_climb": "The tomb climbs floor by floor. Every floor keeps its own riddle.",
+      "r3_msg_mirage": "The sun remembers where you stood. Stand on its plate, then run.",
+      "r3_door_fragments": "The door will not move. Find more fragments.",
+      "r3_door_sealed": "The door is sealed. Every sun plate must be pressed.",
+      "r3_walls": "The walls are moving!",
+      "r3_gate_open": "The gate is open. Run!"
+    },
+    "sr": {
+      "r3_old_hero_start": "Idem s tobom. Želim da vidim svetlost.",
+      "r3_msg_climb": "Grobnica se penje sprat po sprat. Svaki sprat čuva svoju zagonetku.",
+      "r3_msg_mirage": "Sunce pamti gde si stajao. Stani na njegovu ploču, pa trči.",
+      "r3_door_fragments": "Vrata se ne pomeraju. Nađi još fragmenata.",
+      "r3_door_sealed": "Vrata su zapečaćena. Sve sunčeve ploče moraju biti pritisnute.",
+      "r3_walls": "Zidovi se pomeraju!",
+      "r3_gate_open": "Kapija je otvorena. Beži!"
+    }
+  }
+}

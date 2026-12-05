@@ -79,6 +79,36 @@ var ice_damage: Dictionary = {}
 ## last (-1 = none yet): losing the last heart starts him again there (CheckpointRules).
 var checkpoints: Array[Vector2i] = []
 var checkpoint: int = -1
+## Room 3 sun plates ('W') and stone doors ('M', level JSON "doors"; SunDoorRules). A door is
+## { cell, plates: Array[Vector2i], fragments: int } and is open while every one of its plates is
+## pressed (hero, mirage or a boulder) and the hero has `fragments` fragments.
+var sun_plates: Array[Vector2i] = []
+var sun_doors: Array[Dictionary] = []
+## Plates pressed now (cell -> true), and plates a boulder came to rest on: pressed for good.
+var plates_pressed: Dictionary = {}
+var plates_latched: Dictionary = {}
+## Doors slammed shut for good (door index -> true): the spiked-wall room behind the hero.
+var doors_slammed: Dictionary = {}
+## Mirage (level JSON "mirage", MirageRules): a see-through copy of the hero that stands where he
+## stood mirage_delay ticks ago. It only shows (and presses plates) inside mirage_zone.
+var mirage_delay: int = 0
+var mirage_zone: Rect2i = Rect2i()
+var mirage_history: Array[Vector2i] = []
+var mirage_cell := Vector2i(-1, -1)
+## The old hero following one tile behind (-1, -1 = not in this room; FollowerRules). No collision,
+## never hurt, never presses plates.
+var follower := Vector2i(-1, -1)
+## Spiked walls (level JSON "trap", SpikeWallRules): when the hero reaches trap_zone the door behind
+## him slams and every trap_ticks both walls move one column inward, swallowing everything there.
+var trap_zone: Rect2i = Rect2i()
+var trap_door: int = -1
+var trap_ticks: int = 50
+## SpikeWallRules.IDLE / RUNNING / STOPPED, columns swallowed from each side, ticks to the next step.
+var trap_state: int = 0
+var trap_step: int = 0
+var trap_timer: int = 0
+## Ticks until a cactus can hurt the hero again (HeroRules.CACTUS_HURT_TICKS after each touch).
+var cactus_hurt: int = 0
 ## Rotation plates outside their chamber: plate cell -> chamber index.
 var plates: Dictionary[Vector2i, int] = {}
 ## The hero finished a step on the open exit (room_completed was emitted).
@@ -268,6 +298,23 @@ func duplicate_deep() -> SimState:
 	copy.ice_damage = ice_damage.duplicate()
 	copy.checkpoints = checkpoints  # never changes after loading: shared
 	copy.checkpoint = checkpoint
+	copy.sun_plates = sun_plates  # never changes after loading: shared
+	copy.sun_doors = sun_doors  # never changes after loading: shared
+	copy.plates_pressed = plates_pressed.duplicate()
+	copy.plates_latched = plates_latched.duplicate()
+	copy.doors_slammed = doors_slammed.duplicate()
+	copy.mirage_delay = mirage_delay
+	copy.mirage_zone = mirage_zone
+	copy.mirage_history = mirage_history.duplicate()
+	copy.mirage_cell = mirage_cell
+	copy.follower = follower
+	copy.trap_zone = trap_zone
+	copy.trap_door = trap_door
+	copy.trap_ticks = trap_ticks
+	copy.trap_state = trap_state
+	copy.trap_step = trap_step
+	copy.trap_timer = trap_timer
+	copy.cactus_hurt = cactus_hurt
 	copy.exit_open = exit_open
 	copy.completed = completed
 	copy.hero_dead = hero_dead

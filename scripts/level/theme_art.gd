@@ -9,6 +9,10 @@ extends RefCounted
 ## File names: <theme>_<thing>_<n>.png (contract), e.g. jungle_wall_3.png. The ice designer's names
 ## (room 2 guide: snow_drift_1, ice_wall_top_1_tall, ...) are found too, see TILE_ALIASES, and theme
 ## objects (ice_boulder, ice_chest_*, fragment_ice_*, thin_ice, icicle, ice_bat_*) live in the theme folder.
+## Room 3 (tomb, README_LEVEL3 section 7): tomb_crack_* are the sand, tomb_wall_top_* square tops,
+## tomb_wall_glyph_1 / tomb_wall_paint_* rarer wall pictures, cacti, scorpions, sun plates, stone
+## doors, the altar gate, spiked walls, the mirage, fragment_green_*. The old hero following in room 3
+## uses the room 2 ending art (OLD_HERO_ART), so he looks the same as after the thaw.
 
 const SOURCE := 96
 const ART_SCALE := float(Consts.TILE) / SOURCE
@@ -21,7 +25,7 @@ const SRC_SQUARE := 0
 const SRC_TALL := 1
 const WALL_VARIANTS := 4
 const NOTE_VARIANTS := 2
-const BUSH_VARIANTS := 2
+const BUSH_VARIANTS := 4
 const TALL_VARIANTS := 4
 const COL_WALL := 0
 const COL_NOTE := COL_WALL + WALL_VARIANTS
@@ -46,11 +50,16 @@ const COL_ESCAPE_ICE := COL_FROZEN + 1
 const COL_THIN_CRACK_2 := COL_ESCAPE_ICE + 1
 const COL_THIN_CRACK_3 := COL_THIN_CRACK_2 + 1
 const CRACK_STAGE_COLUMNS: Array[int] = [COL_THIN_CRACKED, COL_THIN_CRACK_2, COL_THIN_CRACK_3]
+## Room 3: closed sun door, and the rarer wall pictures (the plain wall where a theme has none).
+const COL_SUN_DOOR := COL_THIN_CRACK_3 + 1
+const COL_WALL_GLYPH := COL_SUN_DOOR + 1
+const COL_WALL_PAINT := COL_WALL_GLYPH + 1
+const PAINT_VARIANTS := 2
 const COL_SECRET_TOP := TALL_VARIANTS
 const SHEET_ALPHA := 0.45
 ## How dark the crack is (1 = invisible). Players should be able to spot it, barely.
 const CRACK_SHADE := 0.62
-const FLOOR_VARIANTS := 2
+const FLOOR_VARIANTS := 4
 
 ## Diamond shine: frames 1-3 are short, the last one is the long pause between glints.
 const SHINE_FRAME_TIMES: Array[float] = [0.09, 0.09, 0.09, 1.0]
@@ -60,17 +69,23 @@ const FRAGMENT_FPS := 6.0
 const WATER_BODY_FPS := 4.0
 const WATER_SURFACE_FPS := 8.0
 ## Key diamond of each theme's main chest (README_KEY_ITEMS).
-const KEY_COLORS := { "jungle": "blue", "ice": "red", "memory": "green" }
+const KEY_COLORS := { "jungle": "blue", "ice": "red", "memory": "green", "tomb": "green" }
 ## Clear colour behind a level (room 2 guide: #08101C); themes not listed keep the scene's colour.
-const BACKGROUNDS := { "ice": Color("#08101C") }
+const BACKGROUNDS := { "ice": Color("#08101C"), "tomb": Color("#281808") }
+## Fragment file family of a theme when it is not fragment_<theme>_ (room 3: green).
+const FRAGMENT_FAMILY := { "tomb": "fragment_green_" }
 ## Other file names a tile may have, tried after <theme>_<thing>_<n>.png ({theme}, {n} filled in).
 const TILE_ALIASES := {
-	"bush": ["snow_drift_{n}"],
-	"wall_top_tall": ["{theme}_wall_top_{n}_tall"],
-	"temple_wall": ["{theme}_temple_wall_repeat"],
-	"wall_message_paper": ["{theme}_wall_message"],
+	"bush": ["snow_drift_{n}", "{theme}_crack_{n}"],
+	"wall_top_tall": ["{theme}_wall_top_{n}_tall", "{theme}_wall_top_{n}"],
+	"temple_wall": ["{theme}_temple_wall_repeat", "{theme}_facade_repeat"],
+	"temple_gate_closed": ["{theme}_facade_gate"],
+	"temple_gate_open": ["{theme}_facade_gate"],
+	"wall_message_paper": ["{theme}_wall_message", "{theme}_wall_paint_1"],
 }
 const BAT_FPS := 8.0
+## The thawed old hero (room 2 ending art, already at the in-game size).
+const OLD_HERO_ART := "res://assets/story/room2_ending/small/"
 
 var theme := ""
 ## True when the theme's own wall/floor pictures were found (false = placeholder boxes).
@@ -108,6 +123,21 @@ var water_splash: Array[Texture2D] = []
 var water_leak: Array[Texture2D] = []
 var heart: Texture2D
 var glow: Texture2D
+## Room 3 (empty / null in other themes).
+var has_wall_extras := false
+var cactus_frames: Array[Texture2D] = []
+var scorpion_frames: Array[Texture2D] = []
+var sun_plate_frames: Array[Texture2D] = []   # up, pressed
+var exit_closed: Texture2D                    # an exit gate inside the level (the altar gate)
+var spike_face_left: Texture2D                # the right wall's face (spikes point left)
+var spike_face_right: Texture2D
+var spike_body: Texture2D
+var mirage_frames: Array[Texture2D] = []
+var old_hero_idle: Array[Texture2D] = []
+var old_hero_walk: Array[Texture2D] = []
+## Pictures of the room's "look" decorations by name (tomb_altar_2x2, anubis_tile, ...).
+func decor_texture(name: String) -> Texture2D:
+	return _theme_texture(name)
 ## Scale for object sprites: ART_SCALE for 96 px art, 1.0 for 48 px placeholders.
 var boulder_scale := 1.0
 var diamond_scale := 1.0
@@ -181,6 +211,12 @@ func _build(p_theme: String) -> void:
 	var tall_fallback := Image.create(SOURCE, SOURCE + TALL_RISE, false, Image.FORMAT_RGBA8)
 	tall_fallback.blit_rect(walls[0], Rect2i(0, 0, SOURCE, SOURCE), Vector2i(0, TALL_RISE))
 	var tops := _tile_images("wall_top_tall", TALL_VARIANTS, tall_fallback)
+	for i in tops.size():
+		if tops[i].get_height() == SOURCE:
+			# a square top (tomb): stand it in the tall cell's lower part, nothing sticks out
+			var tall := Image.create(SOURCE, SOURCE + TALL_RISE, false, Image.FORMAT_RGBA8)
+			tall.blit_rect(tops[i], Rect2i(0, 0, SOURCE, SOURCE), Vector2i(0, TALL_RISE))
+			tops[i] = tall
 
 	ground_set = _tile_set()
 	_add_strip(ground_set, SRC_SQUARE, floors, Vector2i(SOURCE, SOURCE), 0)
@@ -193,7 +229,7 @@ func _build(p_theme: String) -> void:
 	square.append(cracked)
 	secret_wall = ImageTexture.create_from_image(cracked)
 	square.append(snake_crack_copy(walls[2 % walls.size()]))
-	var slab := door_image(walls[0])
+	var slab := _theme_image("%s_door_closed" % p_theme, door_image(walls[0]))
 	square.append(slab)
 	door_slab = ImageTexture.create_from_image(slab)
 	var paper := _tile_image("wall_message_paper", notes[0])
@@ -210,6 +246,11 @@ func _build(p_theme: String) -> void:
 	square.append(ice_sheet(_theme_image("ice_floor_1", plain_tile(Color(0.05, 0.08, 0.14))), thin))
 	square.append(_theme_image("thin_ice_crack_2", thin_cracked))
 	square.append(_theme_image("thin_ice_crack_3", thin_cracked))
+	square.append(slab)  # COL_SUN_DOOR
+	square.append(_tile_image("wall_glyph_1", walls[0]))
+	square.append(_tile_image("wall_paint_1", walls[0]))
+	square.append(_tile_image("wall_paint_2", walls[0]))
+	has_wall_extras = _load(_tile_path("wall_glyph_1", 0)) != null
 	tops.append(cracked_copy(tops[0], TALL_RISE))
 	_add_strip(terrain_set, SRC_SQUARE, square, Vector2i(SOURCE, SOURCE), 0)
 	_add_strip(terrain_set, SRC_TALL, tops, Vector2i(SOURCE, SOURCE + TALL_RISE), TALL_RISE / 2)
@@ -219,6 +260,8 @@ func _build(p_theme: String) -> void:
 	gate_open = _load(_tile_path("temple_gate_open", 0))
 
 	boulders = _theme_frames(["%s_boulder" % p_theme])
+	for i in boulders.size():
+		boulders[i] = round_cut(boulders[i])  # a boulder rolls: no square background turning with it
 	if boulders.is_empty():
 		boulders = _object_frames(["boulder_1", "boulder_2"])
 	boulder_scale = ART_SCALE if not boulders.is_empty() else 1.0
@@ -236,11 +279,13 @@ func _build(p_theme: String) -> void:
 		snake_frames = [PlaceholderArt.object_texture(SimTypes.Kind.SNAKE)]
 	snake_squashed = _load("res://assets/objects/snake_squashed.png")
 
-	fragment_frames = _fragment_frames("res://assets/tiles/%s/" % p_theme, "fragment_%s_" % p_theme)
+	fragment_frames = _fragment_frames("res://assets/tiles/%s/" % p_theme, FRAGMENT_FAMILY.get(p_theme, "fragment_%s_" % p_theme))
 	if fragment_frames.is_empty():
 		fragment_frames = _fragment_frames("res://assets/objects/fragments/", "fragment_neon_")
 	fragment_scale = ART_SCALE
 	chest_frames = _theme_frames(["%s_chest_closed" % p_theme, "%s_chest_opening" % p_theme, "%s_chest_open" % p_theme])
+	if chest_frames.size() == 2:
+		chest_frames.insert(1, chest_frames[1])  # no opening picture (tomb): open at once
 	if chest_frames.size() < 3:
 		chest_frames = _object_frames(["chest_closed", "chest_opening", "chest_open"])
 	if chest_frames.size() < 3:
@@ -260,6 +305,20 @@ func _build(p_theme: String) -> void:
 	bat_scale = ART_SCALE if not bat_frames.is_empty() else 1.0
 	if bat_frames.is_empty():
 		bat_frames = [PlaceholderArt.object_texture(SimTypes.Kind.BAT)]
+	# one picture for every cactus: cactus_2 is a darker green and looked like another plant
+	cactus_frames = _theme_frames(["cactus_1"])
+	scorpion_frames = _theme_frames(["scorpion_1", "scorpion_2"])
+	if scorpion_frames.is_empty():
+		scorpion_frames = snake_frames
+	sun_plate_frames = _theme_frames(["sun_plate", "sun_plate_pressed"])
+	exit_closed = _theme_texture("altar_gate_closed")
+	spike_face_left = _theme_texture("spike_wall_face_left")
+	spike_face_right = _theme_texture("spike_wall_face_right")
+	spike_body = _theme_texture("spike_wall_body")
+	mirage_frames = _theme_frames(["mirage_hero_1", "mirage_hero_2"])
+	# the same small grey old hero as after the thaw in room 2 (OldHeroThaw.ART)
+	old_hero_idle = _frames_in(OLD_HERO_ART, ["old_hero_grey_idle_1", "old_hero_grey_idle_2"])
+	old_hero_walk = _frames_in(OLD_HERO_ART, ["old_hero_grey_walk_1", "old_hero_grey_walk_2", "old_hero_grey_walk_3", "old_hero_grey_walk_4"])
 	heart = ImageTexture.create_from_image(heart_image())
 	glow = ImageTexture.create_from_image(glow_image(key_color))
 
@@ -294,6 +353,28 @@ static func _fragment_frames(dir: String, family: String) -> Array:
 			return []
 		shapes.append(frames)
 	return shapes
+
+
+## A boulder picture drawn on a square background (the tomb's) cut round: pixels outside the
+## circle through the middle of each edge become clear. Pictures with clear corners stay as they are.
+static func round_cut(tex: Texture2D) -> Texture2D:
+	var img := tex.get_image()
+	if img == null:
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_pixel(2, 2).a < 0.5 and img.get_pixel(img.get_width() - 3, img.get_height() - 3).a < 0.5:
+		return tex
+	var c := Vector2(img.get_size()) * 0.5
+	var r := minf(c.x, c.y) - 1.0
+	for y in img.get_height():
+		for x in img.get_width():
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
+			if d > r:
+				var px := img.get_pixel(x, y)
+				img.set_pixel(x, y, Color(px, px.a * clampf(r + 1.0 - d, 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
 
 
 ## A wall picture with a dark snake-sized hole at the bottom (the friend snake slips in).
@@ -431,6 +512,15 @@ func _tile_images(thing: String, count: int, fallback: Image) -> Array[Image]:
 	var result: Array[Image] = []
 	for i in count:
 		result.append(found[i % found.size()] if not found.is_empty() else fallback)
+	return result
+
+
+static func _frames_in(dir: String, names: Array) -> Array[Texture2D]:
+	var result: Array[Texture2D] = []
+	for n: String in names:
+		var tex := _load(dir + n + ".png")
+		if tex != null:
+			result.append(tex)
 	return result
 
 

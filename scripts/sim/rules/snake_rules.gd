@@ -13,6 +13,8 @@ extends RefCounted
 ##   BITE_POSE_TICKS, then patrols again but does not strike, so the hero can get away.
 ## - A falling boulder that reaches a snake kills it (GravityRules, snake_killed).
 ## Runs after the hero each tick, in object-id order (deterministic).
+## Room 3 scorpions follow the same rules (start right, one cell per SCORPION_STEP_TICKS, their bite
+## has cause "scorpion"); a falling boulder kills them too (GravityRules, scorpion_killed).
 
 const C := preload("res://scripts/autoload/consts.gd")
 ## Rounding slack for the touch test.
@@ -23,6 +25,17 @@ const STRIKE_TICKS := 5
 const REST_TICKS := 40
 ## The first ticks of the rest it stays in the bite pose (drawn), then pulls back.
 const BITE_POSE_TICKS := 6
+## Scorpions walk one cell every 6 ticks (README_LEVEL3).
+const SCORPION_STEP_TICKS := 6
+
+
+## Ticks per cell of a snake or a scorpion.
+static func step_ticks(kind: SimTypes.Kind) -> int:
+	return SCORPION_STEP_TICKS if kind == SimTypes.Kind.SCORPION else C.SNAKE_STEP_TICKS
+
+
+static func is_patroller(kind: SimTypes.Kind) -> bool:
+	return kind == SimTypes.Kind.SNAKE or kind == SimTypes.Kind.SCORPION
 
 
 static func tick(state: SimState, events: Array[Dictionary]) -> void:
@@ -30,7 +43,7 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 		return
 	var ids: Array[int] = []
 	for obj: SimObject in state.objects.values():
-		if obj.kind == SimTypes.Kind.SNAKE:
+		if is_patroller(obj.kind):
 			ids.append(obj.id)
 	ids.sort()
 	for id in ids:
@@ -51,7 +64,10 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 		if _strike(state, snake):
 			snake.data.erase("strike")
 			snake.data["rest"] = REST_TICKS
-			events.append({ "type": "hero_bitten", "cell": snake.cell })
+			var bite := { "type": "hero_bitten", "cell": snake.cell }
+			if snake.kind == SimTypes.Kind.SCORPION:
+				bite["cause"] = "scorpion"
+			events.append(bite)
 			return
 
 
@@ -103,7 +119,7 @@ static func is_open(state: SimState, cell: Vector2i) -> bool:
 
 static func _update(state: SimState, snake: SimObject) -> void:
 	if snake.dir.x == 0:
-		snake.dir = SimTypes.SNAKE_START_DIR
+		snake.dir = SimTypes.SCORPION_START_DIR if snake.kind == SimTypes.Kind.SCORPION else SimTypes.SNAKE_START_DIR
 	if snake.progress > 0:
 		snake.progress -= 1
 		if snake.progress > 0:
@@ -118,6 +134,6 @@ static func _update(state: SimState, snake: SimObject) -> void:
 		return  # bites() handles it; the snake does not walk through the hero
 	if is_open(state, next):
 		state.move_object(snake, next)
-		snake.progress = C.SNAKE_STEP_TICKS
+		snake.progress = step_ticks(snake.kind)
 	else:
-		snake.wait = C.SNAKE_STEP_TICKS
+		snake.wait = step_ticks(snake.kind)
