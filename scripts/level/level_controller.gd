@@ -5,7 +5,11 @@ extends Node2D
 ## state every frame, interpolated between ticks.
 ##
 ## Debug keys (debug builds only): F1 cell grid, F2 camera fly mode, F5 reload level file, F6 next room,
-## F7 rotation sandbox level.
+## F7 rotation sandbox level; Ctrl+1 / 2 / 3 jump to room 1 / 2 / 3, Ctrl+Right / Ctrl+Left the hero to
+## the next / previous checkpoint of the room, Ctrl+G every fragment and the key diamond (gate open).
+## Starting straight in a room: debug_level.tscn (Run Current Scene, F6 in the editor) with the
+## Level node's autoload_room / start_checkpoint, or from the command line:
+##   godot --path . res://scenes/level/debug_level.tscn -- --room=room3 --checkpoint=2
 
 ## Room 1 guide signals for Developer B (HUD, dialog, sound). Level-local until the next sync
 ## moves them to EventBus; connect to them on the level instance.
@@ -53,7 +57,10 @@ signal walls_moved(step: int)
 signal walls_stopped()
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
-@export var autoload_room := ""
+@export var autoload_room := ""   # room1, room2, room3, sandbox (levels/<name>.txt)
+## Debug builds: with autoload_room, start on this checkpoint of the room (0 = the first in the level
+## JSON, -1 = the room's start).
+@export var start_checkpoint := -1
 ## Show dialog lines in a simple built-in panel. Developer B sets this false and shows them in the
 ## real UI (dialog_requested), then calls dialog_finished().
 @export var use_builtin_dialog := true
@@ -143,6 +150,7 @@ var _fly_mode := false
 var _fly_point := Vector2.ZERO
 var _grid_visible := false
 var _pending_room := ""
+var _debug_checkpoint := -1   # the checkpoint Ctrl+Right / Left went to last
 var _tick_acc := 0.0
 var _input := InputReader.new()
 var _death_timer := 0.0
@@ -183,7 +191,25 @@ func _ready() -> void:
 	if not _pending_room.is_empty():
 		load_room(_pending_room)
 	elif not autoload_room.is_empty():
-		load_room(autoload_room)
+		var start := _debug_start()
+		load_room(start[0])
+		if start[1] >= 0:
+			skip_intro()
+			debug_go_to_checkpoint(start[1])
+
+
+## [room, checkpoint] for a debug start: autoload_room / start_checkpoint, overridden by the command
+## line (after "--"): --room=room3 --checkpoint=2.
+func _debug_start() -> Array:
+	var room := autoload_room
+	var checkpoint := start_checkpoint
+	if OS.is_debug_build():
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--room="):
+				room = arg.trim_prefix("--room=")
+			elif arg.begins_with("--checkpoint=") and arg.trim_prefix("--checkpoint=").is_valid_int():
+				checkpoint = int(arg.trim_prefix("--checkpoint="))
+	return [room, checkpoint if OS.is_debug_build() else -1]
 
 
 func _process(delta: float) -> void:
@@ -220,6 +246,10 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# before the move keys: Godot matches Ctrl+Right to move_right too
+	if OS.is_debug_build() and _debug_ctrl_key(event):
+		get_viewport().set_input_as_handled()
+		return
 	if is_dialog_open():
 		if use_builtin_dialog and event.is_pressed() and not event.is_echo() \
 				and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
@@ -260,6 +290,72 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## Ctrl+1..9 room N, Ctrl+Right / Left next / previous checkpoint, Ctrl+G fragments and key.
+## True if the key was one of them.
+func _debug_ctrl_key(event: InputEvent) -> bool:
+	if not (event is InputEventKey) or not event.pressed or event.echo or not (event as InputEventKey).ctrl_pressed:
+		return false
+	var key := (event as InputEventKey).physical_keycode
+	if key >= KEY_1 and key <= KEY_9:
+		var i := key - KEY_1
+		if i < Consts.ROOMS.size():
+			debug_jump_to_room(Consts.ROOMS[i])
+		return true
+	match key:
+		KEY_RIGHT:
+			debug_go_to_checkpoint(_debug_checkpoint + 1)
+		KEY_LEFT:
+			debug_go_to_checkpoint(_debug_checkpoint - 1)
+		KEY_G:
+			debug_collect_everything()
+		_:
+			return false
+	return true
+
+
+## Debug: loads `id` ready to play (no camera intro). Developer B's HUD and music follow room_loaded.
+func debug_jump_to_room(id: String) -> void:
+	load_room(id)
+	skip_intro()
+	set_input_enabled(true)
+
+
+## Debug: the hero (and the old hero) to checkpoint `i` of this room (wraps round); stepping on it
+## makes it the current checkpoint as usual. Nothing else in the room changes.
+func debug_go_to_checkpoint(i: int) -> void:
+	if state == null or state.checkpoints.is_empty() or state.hero_dead or is_rotating():
+		return
+	_debug_checkpoint = posmod(i, state.checkpoints.size())
+	var cell := state.checkpoints[_debug_checkpoint]
+	state.hero.cell = cell
+	state.hero.progress = 0
+	state.hero.pushing = false
+	state.hero.buffered = Vector2i.ZERO
+	if state.follower.x >= 0:
+		state.follower = cell
+	state.checkpoint = -1  # so the next tick reaches it (card, saved room) even if it was current
+	_undo_stack.clear()
+	_input.clear()
+	_reset_timing()
+	_snap_camera()
+	_world.draw(state, 0.0)
+	run_tick(SimInput.new())
+
+
+## Debug: every fragment the gate needs and the key diamond; the gate opens.
+func debug_collect_everything() -> void:
+	if state == null:
+		return
+	state.diamonds_collected = maxi(state.diamonds_collected, state.needed())
+	EventBus.diamond_collected.emit(state.hero.cell, state.diamonds_collected, state.needed())
+	if state.key_required and not state.has_key:
+		state.has_key = true
+		key_collected.emit(state.hero.cell)
+	var events: Array[Dictionary] = []
+	HeroRules.update_exit(state, events)
+	_emit(events)
+
+
 # ---- LevelAPI (contract 7.4) ----
 
 ## Loads levels/<room_id>.txt (+ .json). On error keeps the current level and reports it.
@@ -290,6 +386,7 @@ func load_room(p_room_id: String) -> void:
 	_undo_stack.clear()
 	_checkpoint_state = null
 	_trap_state = null
+	_debug_checkpoint = -1
 	_reset_timing()
 	_world.rebuild(state, _read_room_json(p_room_id).get("look", {}))
 	_camera.level_size = _world.level_size()
@@ -671,6 +768,7 @@ func _restore(snapshot: SimState) -> void:
 	state.hero.turn_ticks = 0
 	state.hero.buffered = Vector2i.ZERO
 	_reset_timing()
+	_world.stop_terrain_breaks()
 	_world.draw(state, 0.0)
 	_sync_message()
 
@@ -1027,6 +1125,7 @@ func _emit(events: Array[Dictionary]) -> void:
 			"hero_turned":
 				EventBus.hero_turned.emit(e["dir"])
 			"dirt_cut":
+				_world.show_terrain_break(e["cell"])
 				EventBus.dirt_cut.emit(e["cell"])
 			"boulder_pushed":
 				EventBus.boulder_pushed.emit(e["from"], e["to"])
@@ -1048,8 +1147,9 @@ func _emit(events: Array[Dictionary]) -> void:
 				_death_timer = Consts.DEATH_FX_TIME
 				if e["cause"] == "spikes":
 					_camera.shake(9.0, 0.4)
-				# a boulder (falling on him or the 2 s hold running out) takes every heart: back to the start
-				lives = 0 if e["cause"] == "crushed" else lives - 1
+				# a boulder (falling on him or the 2 s hold running out) or a hole in the broken ice of
+				# room 2 (deep water) takes every heart: back to the checkpoint / start
+				lives = 0 if e["cause"] == "crushed" or e["cause"] == "fall" else lives - 1
 				lives_changed.emit(lives)
 				if e["cause"] == "water":
 					_world.show_splash(state.hero.cell)
@@ -1101,6 +1201,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				escape_started.emit()
 				_start_dialog(ESCAPE_LINES)
 			"friend_cut":
+				_world.show_terrain_break(e["cell"])
 				EventBus.dirt_cut.emit(e["cell"])
 			"friend_bite":
 				_camera.shake(3.0, 0.3)
@@ -1188,7 +1289,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				cactus_crushed.emit(e["cell"])
 			"scorpion_killed":
-				_world.show_crushed(e["cell"], SimTypes.Kind.SCORPION)
+				_world.show_crushed(e["cell"], SimTypes.Kind.SCORPION, e.get("left", false))
 				EventBus.snake_killed.emit(e["cell"])  # the enemy-squashed sound
 				scorpion_killed.emit(e["cell"])
 			"sun_plate_pressed", "sun_plate_released":
@@ -1239,6 +1340,7 @@ func _update_debug_label() -> void:
 		status += "  ROTATING"
 	if not _shown_message.is_empty():
 		status += "  msg " + _shown_message
-	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F7 sandbox   F11 fullscreen" % [
+	_debug_label.text = "%s  %dx%d  hero %s  diamonds %d/%d  %s\ncamera %s  view %dx%d  %d fps\nF1 grid   F2 fly/follow   F5 reload file   F6 next room   F7 sandbox   F11 fullscreen
+Ctrl+1/2/3 room   Ctrl+Left/Right checkpoint   Ctrl+G fragments + key" % [
 		room_id, state.width, state.height, state.hero.cell, state.diamonds_collected, state.diamonds_total, status,
 		"FLY (arrows/WASD)" if _fly_mode else "follow hero", view.x, view.y, Engine.get_frames_per_second()]

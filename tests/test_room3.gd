@@ -1,5 +1,5 @@
 extends TestCase
-## Room 3 (pyramid tomb) rules on small maps: cacti, scorpions, sun plates and doors, the mirage,
+## Room 3 (pyramid tomb) rules on small maps: cacti, scorpions, sun plates and doors,
 ## the old hero follower and the closing spiked walls (README_LEVEL3 section 4 and 5).
 
 
@@ -101,12 +101,11 @@ const DOOR_JSON := '{"doors":[{"x":3,"y":2,"plates":[{"x":2,"y":1}]}]}'
 func test_a_door_is_open_only_while_its_plate_is_pressed() -> void:
 	var s := _parse(DOOR_MAP, DOOR_JSON)
 	assert_eq(s.get_terrain(Vector2i(3, 2)), SimTypes.Terrain.SUN_DOOR, "closed")
-	s.mirage_cell = Vector2i(2, 1)  # something stands on the plate
-	s.mirage_delay = 0
+	s.hero.cell = Vector2i(2, 1)  # the hero stands on the plate
 	var events := _run(s, 1)
 	assert_true(events.has("sun_door_opened"), "opened")
 	assert_true(HeroRules.can_enter(s, Vector2i(3, 2)), "walkable")
-	s.mirage_cell = Vector2i(-1, -1)
+	s.hero.cell = Vector2i(1, 1)  # and steps off
 	events = _run(s, 1)
 	assert_true(events.has("sun_door_closed"), "closed again when it is let go")
 
@@ -154,22 +153,6 @@ func test_a_door_and_plates_must_belong_together() -> void:
 	assert_true(no_entry.error.contains("no entry"), "a door without JSON: " + no_entry.error)
 	var lonely := LevelLoader.parse("t", "#####\n#PW-#\n#####", "")
 	assert_true(lonely.error.contains("no door"), "a plate without a door: " + lonely.error)
-
-
-# ---- mirage ----
-
-func test_the_mirage_stands_where_the_hero_was_and_presses_plates() -> void:
-	var s := _parse(DOOR_MAP, '{"doors":[{"x":3,"y":2,"plates":[{"x":2,"y":1}]}],"mirage":{"delay":10,"x":1,"y":1,"w":5,"h":1}}')
-	s.hero.cell = Vector2i(2, 1)  # on the plate
-	_run(s, 5)
-	assert_eq(s.mirage_cell, Vector2i(-1, -1), "not yet: the history is shorter than the delay")
-	s.hero.cell = Vector2i(1, 3)  # walks away (out of the zone)
-	var events := _run(s, 6)
-	assert_eq(s.mirage_cell, Vector2i(2, 1), "the mirage stands on the plate 10 ticks later")
-	assert_eq(s.get_terrain(Vector2i(3, 2)), SimTypes.Terrain.NONE, "and holds the door open")
-	_run(s, 10)
-	assert_eq(s.mirage_cell, Vector2i(-1, -1), "out of the zone it is gone")
-	assert_true(events.has("sun_door_opened"), "opened")
 
 
 # ---- old hero ----
@@ -245,7 +228,7 @@ func test_room3_loads_with_its_doors_plates_and_old_hero() -> void:
 	var s := LevelLoader.load_level("room3").state
 	assert_eq(s.theme, "tomb", "theme")
 	assert_eq(s.sun_doors.size(), 2, "doors E and F")
-	assert_eq(s.sun_plates.size(), 3, "plates q, r, t")
+	assert_eq(s.sun_plates.size(), 2, "plates q and t (r went with the mirage)")
 	assert_eq(s.diamonds_total, 20, "20 fragments")
 	assert_eq(s.needed(), 15, "15 needed")
 	assert_eq(s.count_objects(SimTypes.Kind.CACTUS), 22, "cacti")

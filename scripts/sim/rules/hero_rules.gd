@@ -24,7 +24,8 @@ extends RefCounted
 ## - Room 2: thin ice is a solid block. The first touch cracks it; pushing into it for
 ##   ICE_BREAK_TICKS (holding, or a few taps; the crack stays between them) shatters it
 ##   (thin_ice_broken) and the hero walks into the open cell.
-##   The escape path can be walked onto; holes and the frozen old hero block him.
+##   The escape path can be walked onto; the frozen old hero blocks him. Walking into a hole of the
+##   broken ice is a death at once (cause "fall").
 ## - Walking into a secret wall opens the whole connected passage (secret_found).
 ## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
 ##   the hero takes no input until it is done.
@@ -114,6 +115,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 			events.append({ "type": "hero_bitten", "cell": to, "cause": "cactus" })
 		return
 	if target == null and is_thin_ice(state, to) and not _break_attempt(state, to, input.pressed == want, events):
+		return
+	if target == null and state.in_bounds(to) and state.get_terrain(to) == SimTypes.Terrain.ICE_HOLE:
+		_fall_into_hole(state, to, want, events)
 		return
 	if can_enter(state, to):
 		_start_step(state, to, want, events)
@@ -378,6 +382,19 @@ static func _start_step(state: SimState, to: Vector2i, dir: Vector2i, events: Ar
 	if state.get_terrain(to) == SimTypes.Terrain.DIRT:
 		hero.has_pending_cut = true
 		hero.pending_cut = to
+
+
+## Room 2: walking into a hole in the broken ice (deep water) is a death at once ("fall"): he is
+## put straight into the hole, so the death is drawn there.
+static func _fall_into_hole(state: SimState, to: Vector2i, dir: Vector2i, events: Array[Dictionary]) -> void:
+	var hero := state.hero
+	var from := hero.cell
+	hero.cell = to
+	hero.dir = dir
+	hero.progress = 0
+	hero.pushing = false
+	events.append({ "type": "hero_moved", "from": from, "to": to })
+	kill_hero(state, "fall", events)
 
 
 static func _apply_pending_cut(state: SimState, events: Array[Dictionary]) -> void:

@@ -3,7 +3,7 @@ extends Node
 ## Which game event plays which sound or music (the sound pack's list). Owner: Developer B.
 ## main_flow adds one and attach()es it to the level; it plays only while `active` (a room is
 ## being played, not the room behind the title menu). It only listens: EventBus, the level's own
-## signals (contract 7.4) and reads of level.state for what has no signal (bats, scorpions, mirage,
+## signals (contract 7.4) and reads of level.state for what has no signal (bats, scorpions,
 ## water). Volumes per sound: Audio.SFX_VOLUME_DB.
 
 ## Ground the hero cuts through, per room.
@@ -109,11 +109,7 @@ func _process(_delta: float) -> void:
 		Audio.start_loop(&"water_rush_loop", 0.5)
 	else:
 		Audio.stop_loop(&"water_rush_loop", 1.0)
-	# mirage (room 3): a soft shimmer while it shows
-	if (state.mirage_cell as Vector2i).x >= 0:
-		Audio.start_loop(&"mirage_shimmer_loop", 0.4)
-	else:
-		Audio.stop_loop(&"mirage_shimmer_loop", 0.6)
+	# (the room 3 mirage and its shimmer loop are gone: A removed the mirage, only the old hero walks)
 	_watch_creatures(state)
 
 

@@ -9,9 +9,9 @@ extends RefCounted
 ## File names: <theme>_<thing>_<n>.png (contract), e.g. jungle_wall_3.png. The ice designer's names
 ## (room 2 guide: snow_drift_1, ice_wall_top_1_tall, ...) are found too, see TILE_ALIASES, and theme
 ## objects (ice_boulder, ice_chest_*, fragment_ice_*, thin_ice, icicle, ice_bat_*) live in the theme folder.
-## Room 3 (tomb, README_LEVEL3 section 7): tomb_crack_* are the sand, tomb_wall_top_* square tops,
+## Room 3 (tomb, README_LEVEL3 section 7): tomb_sand is the sand, tomb_wall_top_* square tops,
 ## tomb_wall_glyph_1 / tomb_wall_paint_* rarer wall pictures, cacti, scorpions, sun plates, stone
-## doors, the altar gate, spiked walls, the mirage, fragment_green_*. The old hero following in room 3
+## doors, the altar gate, spiked walls, fragment_green_*. The old hero following in room 3
 ## uses the room 2 ending art (OLD_HERO_ART), so he looks the same as after the thaw.
 
 const SOURCE := 96
@@ -76,7 +76,7 @@ const BACKGROUNDS := { "ice": Color("#08101C"), "tomb": Color("#281808") }
 const FRAGMENT_FAMILY := { "tomb": "fragment_green_" }
 ## Other file names a tile may have, tried after <theme>_<thing>_<n>.png ({theme}, {n} filled in).
 const TILE_ALIASES := {
-	"bush": ["snow_drift_{n}", "{theme}_crack_{n}"],
+	"bush": ["snow_drift_{n}", "{theme}_sand", "{theme}_crack_{n}"],
 	"wall_top_tall": ["{theme}_wall_top_{n}_tall", "{theme}_wall_top_{n}"],
 	"temple_wall": ["{theme}_temple_wall_repeat", "{theme}_facade_repeat"],
 	"temple_gate_closed": ["{theme}_facade_gate"],
@@ -84,6 +84,16 @@ const TILE_ALIASES := {
 	"wall_message_paper": ["{theme}_wall_message", "{theme}_wall_paint_1"],
 }
 const BAT_FPS := 8.0
+## The hero cutting a bush / breaking a snow drift / breaking sand (assets/_docs/anims): 8 frames per
+## bush picture, frame 1 is the tile itself. {v} = the bush picture (1, 2, ...), {f} = the frame.
+const BREAK_ANIMS := {
+	"jungle": "bush_cut/bush_{v}_cut_{f}",
+	"ice": "snow_break/snow_{v}_break_{f}",
+	"tomb": "sand_break/sand_break_{f}",
+}
+const BREAK_FRAMES := 8
+## Scorpion walk (4 frames) while it steps; it faces right.
+const SCORPION_WALK_FPS := 10.0
 ## The thawed old hero (room 2 ending art, already at the in-game size).
 const OLD_HERO_ART := "res://assets/story/room2_ending/small/"
 
@@ -126,13 +136,18 @@ var glow: Texture2D
 ## Room 3 (empty / null in other themes).
 var has_wall_extras := false
 var cactus_frames: Array[Texture2D] = []
-var scorpion_frames: Array[Texture2D] = []
+var cactus_crush: Array[Texture2D] = []      # a boulder landing on it (README_CACTUS)
+var scorpion_frames: Array[Texture2D] = []    # walk 1..4 (the first one also standing)
+var scorpion_squashed: Texture2D
+## Break animation of each bush picture (BREAK_ANIMS; empty: the tile just disappears).
+var break_sets: Array = []                     # of Array[Texture2D]
 var sun_plate_frames: Array[Texture2D] = []   # up, pressed
+## While a plate stays pressed (README_SUN_PLATE): pressed, glow_1, glow_2, glow_1, ... ([] = no glow).
+var sun_plate_glow: Array[Texture2D] = []
 var exit_closed: Texture2D                    # an exit gate inside the level (the altar gate)
 var spike_face_left: Texture2D                # the right wall's face (spikes point left)
 var spike_face_right: Texture2D
 var spike_body: Texture2D
-var mirage_frames: Array[Texture2D] = []
 var old_hero_idle: Array[Texture2D] = []
 var old_hero_walk: Array[Texture2D] = []
 ## Pictures of the room's "look" decorations by name (tomb_altar_2x2, anubis_tile, ...).
@@ -162,6 +177,20 @@ static func variant(x: int, y: int, count: int) -> int:
 ## Wall top column for a wall with no wall above it: the plain one about 70 % of the time.
 static func top_variant(x: int, y: int) -> int:
 	return 0 if posmod(x * 5 + y, 10) < 7 else 1 + posmod(x, TALL_VARIANTS - 1)
+
+
+## Break frames for the bush / drift / sand at `cell` (the same picture the tile shows), or [].
+func break_frames(cell: Vector2i) -> Array[Texture2D]:
+	if break_sets.is_empty():
+		return []
+	return break_sets[variant(cell.x, cell.y, BUSH_VARIANTS) % break_sets.size()]
+
+
+## Scorpion picture: walking through the 4 frames while it steps, the first one standing still.
+func scorpion_frame(moving: bool, t: float, seed_offset: float) -> Texture2D:
+	if not moving or scorpion_frames.size() < 2:
+		return scorpion_frames[0]
+	return scorpion_frames[int(t * SCORPION_WALK_FPS + seed_offset * scorpion_frames.size()) % scorpion_frames.size()]
 
 
 func has_facade() -> bool:
@@ -305,17 +334,36 @@ func _build(p_theme: String) -> void:
 	bat_scale = ART_SCALE if not bat_frames.is_empty() else 1.0
 	if bat_frames.is_empty():
 		bat_frames = [PlaceholderArt.object_texture(SimTypes.Kind.BAT)]
-	# one picture for every cactus: cactus_2 is a darker green and looked like another plant
-	cactus_frames = _theme_frames(["cactus_1"])
-	scorpion_frames = _theme_frames(["scorpion_1", "scorpion_2"])
+	cactus_frames = _theme_frames(["cactus"])  # one picture for every cactus
+	cactus_crush = _theme_frames(["cactus_crush/cactus_crush_1", "cactus_crush/cactus_crush_2",
+		"cactus_crush/cactus_crush_3", "cactus_crush/cactus_crush_4", "cactus_crush/cactus_crush_5",
+		"cactus_crush/cactus_crush_6", "cactus_crush/cactus_crush_7", "cactus_crush/cactus_crush_8"])
+	scorpion_frames = _theme_frames(["scorpion/scorpion_walk_1", "scorpion/scorpion_walk_2",
+		"scorpion/scorpion_walk_3", "scorpion/scorpion_walk_4"])
+	scorpion_squashed = _theme_texture("scorpion/scorpion_squashed")
 	if scorpion_frames.is_empty():
 		scorpion_frames = snake_frames
+	break_sets = []
+	var pattern: String = BREAK_ANIMS.get(p_theme, "")
+	for v in range(1, BUSH_VARIANTS + 1):
+		if pattern.is_empty() or (v > 1 and not pattern.contains("{v}")):
+			break
+		var names: Array = []
+		for f in range(1, BREAK_FRAMES + 1):
+			names.append(pattern.format({ "v": v, "f": f }))
+		var frames := _theme_frames(names)
+		if frames.size() < BREAK_FRAMES:
+			break
+		break_sets.append(frames)
 	sun_plate_frames = _theme_frames(["sun_plate", "sun_plate_pressed"])
+	var plate_glow := _theme_frames(["sun_plate_pressed_glow_1", "sun_plate_pressed_glow_2"])
+	sun_plate_glow = []
+	if plate_glow.size() == 2 and sun_plate_frames.size() == 2:
+		sun_plate_glow.assign([sun_plate_frames[1], plate_glow[0], plate_glow[1], plate_glow[0]])
 	exit_closed = _theme_texture("altar_gate_closed")
 	spike_face_left = _theme_texture("spike_wall_face_left")
 	spike_face_right = _theme_texture("spike_wall_face_right")
 	spike_body = _theme_texture("spike_wall_body")
-	mirage_frames = _theme_frames(["mirage_hero_1", "mirage_hero_2"])
 	# the same small grey old hero as after the thaw in room 2 (OldHeroThaw.ART)
 	old_hero_idle = _frames_in(OLD_HERO_ART, ["old_hero_grey_idle_1", "old_hero_grey_idle_2"])
 	old_hero_walk = _frames_in(OLD_HERO_ART, ["old_hero_grey_walk_1", "old_hero_grey_walk_2", "old_hero_grey_walk_3", "old_hero_grey_walk_4"])

@@ -32,6 +32,16 @@ const GRIP_PX := 10.0
 const VISIBLE_ALPHA := 0.5
 ## Snake picture size in cells: one cell, so what you see is what bites (it was 1.8 x 1.25).
 const SNAKE_LENGTH := Vector2(1.0, 1.0)
+## Bush cut / snow and sand break: seconds per frame (README: 0.06-0.08, about 0.55 s in all).
+const BREAK_FRAME_TIME := 0.07
+## Themes whose break plays a little faster (room 3 sand: 0.4 s in all instead of 0.6 s).
+const BREAK_FRAME_TIMES := { "tomb": 0.05 }
+## A walking scorpion bobs this many px; a squashed one stays this long before it fades.
+const SCORPION_BOB_PX := 1.5
+const SQUASHED_STAY := 0.8
+## A pressed sun plate glows (README_SUN_PLATE: 0.2 s per frame); a cactus crush (0.06 s per frame).
+const PLATE_GLOW_FRAME := 0.2
+const CACTUS_CRUSH_FRAME := 0.06
 ## Chest opening frame (guide: closed -> opening 0.1 s -> open).
 const CHEST_OPENING_TIME := 0.1
 ## Ice shards when thin ice breaks or an icicle shatters.
@@ -126,7 +136,7 @@ var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _checkpoint_sprites: Array[Sprite2D] = []
 var _checkpoint_textures: Array[Texture2D] = []  # [inactive, active]
 ## Room 3: the level JSON "look" block (decor, sunbeams, pyramid outline, cave tint, background),
-## its node, the spiked walls, the old hero and the mirage, sun plate and in-level exit sprites.
+## its node, the spiked walls, the old hero, sun plate and in-level exit sprites.
 var _look_data: Dictionary = {}
 var _look: Node2D = null
 ## Room 3's sunbeams: under the objects, so they light the floor and do not wash out a cactus.
@@ -135,6 +145,7 @@ var _decor_cells: Dictionary = {}
 var _spikes: SpikeWallView = null
 var _companions: CompanionView = null
 var _sun_plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
+var _plate_down_since: Dictionary[Vector2i, float] = {}   # seconds (ticks clock) a plate went down
 var _exit_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _exit_sprites_open := false
 var _floor_sprites: Node2D = null   # under the objects: sun plates, the altar gate
@@ -152,8 +163,8 @@ func _ready() -> void:
 	_friend.name = "Friend"
 	add_child(_friend)
 	move_child(_friend, _hero.get_index())
-	# room 3: spiked walls over the swallowed columns, the tomb look over the level, the old hero and
-	# the mirage just behind the hero
+	# room 3: spiked walls over the swallowed columns, the tomb look over the level, the old hero
+	# just behind the hero
 	_floor_sprites = Node2D.new()
 	_floor_sprites.name = "FloorSprites"
 	add_child(_floor_sprites)
@@ -1067,7 +1078,10 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 		elif obj.kind == SimTypes.Kind.SNAKE or obj.kind == SimTypes.Kind.SCORPION:
 			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, SnakeRules.step_ticks(obj.kind))
 			if obj.kind == SimTypes.Kind.SCORPION:
-				sprite.texture = _art.scorpion_frames[int(t * ThemeArt.SNAKE_FPS + seed_offset * 2.0) % _art.scorpion_frames.size()]
+				var moving := obj.progress > 0
+				sprite.texture = _art.scorpion_frame(moving, t, seed_offset)
+				if moving:
+					top_left.y -= absf(sin(t * ThemeArt.SCORPION_WALK_FPS * PI * 0.5)) * SCORPION_BOB_PX  # scuttles
 			else:
 				sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
@@ -1507,6 +1521,7 @@ static func _make_tile_set(texture: Texture2D, count: int) -> TileSet:
 
 func _build_sun_plates(state: SimState) -> void:
 	_sun_plate_sprites.clear()   # in _floor_sprites, which rebuild() empties
+	_plate_down_since.clear()
 	if _art.sun_plate_frames.size() < 2:
 		return
 	for cell in state.sun_plates:
@@ -1519,15 +1534,27 @@ func _build_sun_plates(state: SimState) -> void:
 
 
 func _sync_sun_plates(state: SimState) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
 	for cell: Vector2i in _sun_plate_sprites:
-		_sun_plate_sprites[cell].texture = _art.sun_plate_frames[1 if state.plates_pressed.has(cell) else 0]
+		if not state.plates_pressed.has(cell):
+			_plate_down_since.erase(cell)
+			_sun_plate_sprites[cell].texture = _art.sun_plate_frames[0]
+			continue
+		# held down: pressed, then glowing (pressed, glow_1, glow_2, glow_1, ...) from the moment it went down
+		if not _plate_down_since.has(cell):
+			_plate_down_since[cell] = now
+		var glow := _art.sun_plate_glow
+		if glow.is_empty():
+			_sun_plate_sprites[cell].texture = _art.sun_plate_frames[1]
+		else:
+			_sun_plate_sprites[cell].texture = glow[int((now - _plate_down_since[cell]) / PLATE_GLOW_FRAME) % glow.size()]
 
 
 ## "pressed" / "up" on the sun plate at cell ("" without one), for tests.
 func sun_plate_frame_name(cell: Vector2i) -> String:
 	if not _sun_plate_sprites.has(cell):
 		return ""
-	return "pressed" if _sun_plate_sprites[cell].texture == _art.sun_plate_frames[1] else "up"
+	return "up" if _sun_plate_sprites[cell].texture == _art.sun_plate_frames[0] else "pressed"
 
 
 ## Exit cells below row 0 get the theme's gate picture (room 3: the altar gate) while closed.
@@ -1664,15 +1691,83 @@ func look_node_count() -> int:
 	return _look.get_child_count() + _beams.get_child_count()
 
 
+## The hero (or the friend snake) cut a bush / broke a snow drift / broke sand at `cell`: its break
+## frames play on the floor, under objects and the hero (he walks in on frame 1), then it is empty
+## floor. Themes without the frames: the tile just disappears, as before.
+func show_terrain_break(cell: Vector2i) -> void:
+	var frames := _art.break_frames(cell) if _art != null else ([] as Array[Texture2D])
+	if frames.is_empty():
+		return
+	var sprite := Sprite2D.new()
+	sprite.texture = frames[0]
+	sprite.centered = false
+	sprite.scale = Vector2.ONE * float(Consts.TILE) / sprite.texture.get_width()
+	sprite.position = Vector2(cell) * Consts.TILE
+	sprite.set_meta(&"break_cell", cell)
+	_floor_sprites.add_child(sprite)
+	var step: float = BREAK_FRAME_TIMES.get(_art.theme, BREAK_FRAME_TIME)
+	var tween := sprite.create_tween()
+	for f in range(1, frames.size()):
+		tween.tween_interval(step)
+		tween.tween_callback(sprite.set.bind(&"texture", frames[f]))
+	tween.tween_interval(step)
+	tween.tween_property(sprite, "modulate:a", 0.0, step)
+	tween.tween_callback(sprite.queue_free)
+
+
+## Undo / rewind: a bush that comes back must not have its break still playing over it.
+func stop_terrain_breaks() -> void:
+	for child in _floor_sprites.get_children():
+		if child.has_meta(&"break_cell"):
+			child.queue_free()
+
+
+## Break animations playing right now (tests).
+func terrain_breaks_playing() -> int:
+	var n := 0
+	for child in _floor_sprites.get_children():
+		if child.has_meta(&"break_cell") and not child.is_queued_for_deletion():
+			n += 1
+	return n
+
+
 func companions() -> CompanionView:
 	return _companions
 
 
 ## A cactus or scorpion a boulder fell on: its picture squashes flat and fades in a puff of sand.
-func show_crushed(cell: Vector2i, kind: SimTypes.Kind) -> void:
+## A scorpion with its own squashed picture lies flat under the boulder a moment, then fades.
+func show_crushed(cell: Vector2i, kind: SimTypes.Kind, facing_left := false) -> void:
 	var frames := _art.cactus_frames if kind == SimTypes.Kind.CACTUS else _art.scorpion_frames
 	var at := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 	_dust(at + Vector2(0, Consts.TILE * 0.3), 18)
+	if kind == SimTypes.Kind.SCORPION and _art.scorpion_squashed != null:
+		var flat := Sprite2D.new()
+		flat.texture = _art.scorpion_squashed
+		flat.scale = Vector2.ONE * float(Consts.TILE) / flat.texture.get_width()
+		flat.flip_h = facing_left
+		flat.position = at
+		_floor_sprites.add_child(flat)  # under the boulder that landed on it
+		var fade := flat.create_tween()
+		fade.tween_interval(SQUASHED_STAY)
+		fade.tween_property(flat, "modulate:a", 0.0, 0.5)
+		fade.tween_callback(flat.queue_free)
+		return
+	if kind == SimTypes.Kind.CACTUS and _art.cactus_crush.size() > 1:
+		# README_CACTUS: its crush frames on the floor, the boulder falling on through it drawn on top
+		var crush := Sprite2D.new()
+		crush.texture = _art.cactus_crush[0]
+		crush.scale = Vector2.ONE * float(Consts.TILE) / crush.texture.get_width()
+		crush.position = at
+		_floor_sprites.add_child(crush)
+		var anim := crush.create_tween()
+		for f in range(1, _art.cactus_crush.size()):
+			anim.tween_interval(CACTUS_CRUSH_FRAME)
+			anim.tween_callback(crush.set.bind(&"texture", _art.cactus_crush[f]))
+		anim.tween_interval(CACTUS_CRUSH_FRAME)
+		anim.tween_property(crush, "modulate:a", 0.0, 0.15)
+		anim.tween_callback(crush.queue_free)
+		return
 	if frames.is_empty():
 		return
 	var sprite := Sprite2D.new()

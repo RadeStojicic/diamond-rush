@@ -81,7 +81,7 @@ var checkpoints: Array[Vector2i] = []
 var checkpoint: int = -1
 ## Room 3 sun plates ('W') and stone doors ('M', level JSON "doors"; SunDoorRules). A door is
 ## { cell, plates: Array[Vector2i], fragments: int } and is open while every one of its plates is
-## pressed (hero, mirage or a boulder) and the hero has `fragments` fragments.
+## pressed (the hero or a boulder) and the hero has `fragments` fragments.
 var sun_plates: Array[Vector2i] = []
 var sun_doors: Array[Dictionary] = []
 ## Plates pressed now (cell -> true), and plates a boulder came to rest on: pressed for good.
@@ -89,12 +89,6 @@ var plates_pressed: Dictionary = {}
 var plates_latched: Dictionary = {}
 ## Doors slammed shut for good (door index -> true): the spiked-wall room behind the hero.
 var doors_slammed: Dictionary = {}
-## Mirage (level JSON "mirage", MirageRules): a see-through copy of the hero that stands where he
-## stood mirage_delay ticks ago. It only shows (and presses plates) inside mirage_zone.
-var mirage_delay: int = 0
-var mirage_zone: Rect2i = Rect2i()
-var mirage_history: Array[Vector2i] = []
-var mirage_cell := Vector2i(-1, -1)
 ## The old hero following one tile behind (-1, -1 = not in this room; FollowerRules). No collision,
 ## never hurt, never presses plates.
 var follower := Vector2i(-1, -1)
@@ -303,10 +297,6 @@ func duplicate_deep() -> SimState:
 	copy.plates_pressed = plates_pressed.duplicate()
 	copy.plates_latched = plates_latched.duplicate()
 	copy.doors_slammed = doors_slammed.duplicate()
-	copy.mirage_delay = mirage_delay
-	copy.mirage_zone = mirage_zone
-	copy.mirage_history = mirage_history.duplicate()
-	copy.mirage_cell = mirage_cell
 	copy.follower = follower
 	copy.trap_zone = trap_zone
 	copy.trap_door = trap_door

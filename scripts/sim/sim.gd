@@ -52,7 +52,6 @@ static func tick(state: SimState, input: SimInput) -> Array[Dictionary]:
 	HeroRules.tick(state, input, events)
 	FollowerRules.after_hero(state, hero_before)
 	HeroRules.update_hold(state, events)
-	MirageRules.tick(state)
 	SunDoorRules.tick(state, events)
 	SpikeWallRules.tick(state, events)
 	CheckpointRules.tick(state, events)

@@ -13,7 +13,7 @@
   ],
   "escape": {
     "start": { "x": 33, "y": 10 },
-    "ticks": 8,
+    "ticks": 6,
     "chamber": { "x": 13, "y": 1, "w": 7, "h": 4 }
   },
   "texts": {

@@ -1,20 +1,15 @@
 class_name CompanionView
 extends Node2D
-## Room 3's two figures that walk with the hero but take no part in the rules:
-## - the old hero (SimState.follower): grey, one tile behind, idle / walk frames, flipped when he
-##   walks left; when his tile is out of reach (a rewind, a door, the walls) he fades over (0.2 s);
-## - the mirage (SimState.mirage_cell): see-through (alpha 0.5) with a heat shimmer, standing where
-##   the hero stood a few seconds ago.
-## Both glide to their cell at the hero's walking speed.
+## Room 3's old hero (SimState.follower), who walks with the hero but takes no part in the rules:
+## grey, one tile behind, idle / walk frames, flipped when he walks left, gliding to his cell at
+## the hero's walking speed; when his tile is out of reach (a rewind, a door, the walls) he fades
+## over (0.2 s).
 
 const WALK_FPS := 8.0
 const IDLE_FPS := 2.0
-const MIRAGE_FPS := 4.0
-const MIRAGE_ALPHA := 0.5
-const SHIMMER_PX := 1.5
 ## Farther than this from his tile (in tiles) the old hero fades over instead of walking.
 const JUMP_TILES := 1.6
-## Standing figures (hero, old hero, mirage) are drawn this many px higher than the cell centre, so
+## Standing figures (hero, old hero) are drawn this many px higher than the cell centre, so
 ## their feet stand inside the floor tile and not on its lower edge, where the wall below starts
 ## (that edge made them look as if they walked along the top of the wall).
 const FIGURE_LIFT := 10.0
@@ -27,11 +22,9 @@ const OLD_SHADOW_WIDTH := 0.42
 
 var _art: ThemeArt = null
 var _old: Sprite2D
-var _mirage: Sprite2D
 var _old_shadow: Sprite2D
 static var _shadow_tex: Texture2D = null
 var _old_target := Vector2.ZERO
-var _mirage_target := Vector2.ZERO
 var _jumping := false
 var _walk_time := 0.0
 var _last_msec := 0
@@ -47,11 +40,8 @@ func setup(art: ThemeArt, state: SimState) -> void:
 	_old_shadow = make_shadow(OLD_SHADOW_WIDTH)
 	add_child(_old_shadow)
 	_old = _sprite(art.old_hero_idle)
-	_mirage = _sprite(art.mirage_frames)
 	_old.position = _center(state.follower)
 	_old_target = _old.position
-	_mirage.position = _center(state.mirage_cell)
-	_mirage_target = _mirage.position
 	sync(state)
 
 
@@ -64,16 +54,11 @@ func sync(state: SimState) -> void:
 	var t := now / 1000.0
 	var speed := Consts.TILE / (Consts.STEP_TICKS * Consts.TICK) * delta
 	_sync_old(state, delta, speed, t)
-	_sync_mirage(state, speed, t)
 
 
 ## The old hero is shown (tests).
 func old_hero_visible() -> bool:
 	return _old != null and _old.visible
-
-
-func mirage_visible() -> bool:
-	return _mirage != null and _mirage.visible
 
 
 func _sync_old(state: SimState, delta: float, speed: float, t: float) -> void:
@@ -105,27 +90,6 @@ func _sync_old(state: SimState, delta: float, speed: float, t: float) -> void:
 		var hero_x := (state.hero.cell.x + 0.5) * Consts.TILE
 		if absf(hero_x - _old.position.x) > 1.0:
 			_old.flip_h = hero_x < _old.position.x  # looks at the hero
-
-
-func _sync_mirage(state: SimState, speed: float, t: float) -> void:
-	var shown := state.mirage_cell.x >= 0 and not _art.mirage_frames.is_empty()
-	if shown and not _mirage.visible:
-		_mirage.position = _center(state.mirage_cell)  # appears where it stands
-	_mirage.visible = shown
-	if not shown:
-		return
-	var target := _center(state.mirage_cell)
-	var to := target - _mirage_target if target != _mirage_target else Vector2.ZERO
-	if to.x != 0.0:
-		_mirage.flip_h = to.x < 0.0
-	_mirage_target = target
-	var gap := _mirage_target - _mirage.position
-	_mirage.position += gap.limit_length(maxf(speed, gap.length() - Consts.TILE * 2.0))
-	_mirage.texture = _art.mirage_frames[int(t * MIRAGE_FPS) % _art.mirage_frames.size()]
-	# heat shimmer: it sways and breathes a little, and flickers
-	_mirage.offset = Vector2(sin(t * 9.0) * SHIMMER_PX, -FIGURE_LIFT) / _mirage.scale.x
-	_mirage.skew = sin(t * 5.0) * 0.04
-	_mirage.modulate = Color(1.0, 1.0, 1.0, MIRAGE_ALPHA * (0.85 + 0.15 * sin(t * 13.0)))
 
 
 func _fade_to(to: Vector2) -> void:

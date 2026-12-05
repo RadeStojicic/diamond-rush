@@ -51,6 +51,9 @@ func test_the_old_hero_only_walks_along_after_the_thaw() -> void:
 	assert_eq(lines.size(), 1, "his line once the player can play")
 	assert_eq(lines[0], LevelController.TOMB_START_LINES, "I'm coming with you")
 	assert_true(not level.get_text("r3_old_hero_start").begins_with("r3_"), "a real sentence")
+	var icons: Dictionary = load("res://scripts/ui/hud.gd").DIALOG_ICONS
+	assert_eq(icons.get("r3_old_hero_start"), &"old_hero", "said by the little old hero, not the snake")
+	assert_true(ResourceLoader.exists("res://assets/ui/message_tablet/msg_icon_old_hero.png"), "his snake-sized icon")
 	var view: CompanionView = (level.get_room_container() as LevelRenderer).companions()
 	assert_true(view.old_hero_visible(), "drawn")
 	level.dialog_finished()
@@ -91,7 +94,6 @@ func test_a_closed_door_says_what_it_needs() -> void:
 	assert_eq(shown.size(), 1, "one hint")
 	assert_true(shown[0].contains("sealed") or shown[0] == "r3_door_sealed", "sealed: no plates pressed, got %s" % [shown])
 	level._door_hint_cooldown = 0.0
-	level.state.plates_latched[Vector2i(8, 15)] = true
 	level.state.plates_latched[Vector2i(14, 14)] = true
 	level.run_tick(SimInput.new())
 	level.run_tick(SimInput.new(Vector2i.UP, Vector2i.UP))

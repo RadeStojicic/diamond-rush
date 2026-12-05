@@ -6,6 +6,11 @@ extends Control
 ## reacts to the signals (NEW GAME, CONTINUE, SHOP, QUIT).
 ## CONTINUE is the first button (disabled without a saved game). LOG IN / LOG OUT: a guest can
 ## play everything, an account is needed to buy skins. The banner top left shows who is playing.
+## Menu look (temple stone, StoneButton): the column CONTINUE, NEW GAME, SHOP, SETTINGS, QUIT in
+## the middle; the PLAYING AS plaque top left and the LOG IN plaque top right, on one line.
+## Up / Down moves through the column; Right from it, or Up from its first button, goes to LOG IN.
+## Art and placement: assets/ui/main_menu/stone/README.txt. Its 1920 x 1080 numbers are divided
+## by 1.5 here (the 1280 x 720 stage).
 ##
 ## Until the clean background (title_bg.png) arrives, title_placeholder_full.png is used: logo,
 ## tagline and both heroes are baked into it, so the animated layers are not drawn.
@@ -17,11 +22,29 @@ signal quit_pressed
 
 const STAGE := Vector2(1280, 720)
 const MENU_X := 640.0
-const MENU_FIRST_Y := 318.0   # centre of the first button (menu centred under the tagline)
-const MENU_STEP := 62.0
+const MENU_FIRST_Y := 316.0   # centre of the first button (474 at 1080p)
+const MENU_STEP := 79.0       # 118 at 1080p (474, 591, 709, 831, 948)
+const MENU_FONT_SIZE := 23    # ~34 at 1080p
 const PRESS_Y := 660.0
-const BANNER_POS := Vector2(18, 16)
-const BANNER_SIZE := Vector2(250, 74)
+const BANNER_POS := Vector2(23, 17) / 1.5     # sprite corner; the stone at x 31-398, y 25-133
+const LOGIN_POS := Vector2(1514, 17) / 1.5    # the stone at x 1522-1889, same line
+const LOGIN_ICON_AT := Vector2(1592 - 1514, 63 - 17) / 1.5   # key, in the plaque
+const LOGIN_TEXT_AT := Vector2(1732 - 1514, 75 - 17) / 1.5   # centre of "LOG IN", in the plaque
+const PLAQUE_FONT_SIZE := 20  # ~30 at 1080p
+const NAME_FONT_SIZE := 24    # "GUEST" ~36 at 1080p
+const PLAQUE_SMALL_SIZE := 12 # "PLAYING AS" ~18 at 1080p
+## Vines and moss on different corners of different slabs, as in the designer's preview.
+const DECOR := {
+	"continue": [["vine_corner_a.png", "top_right"]],
+	"new_game": [["vine_corner_b.png", "top_left"]],
+	"shop": [],
+	"settings": [["vine_corner_a.png", "top_right"]],
+	"quit": [["moss_patch.png", "bottom"]],
+	"login": [["vine_corner_a.png", "top_right"]],
+	"banner": [],
+}
+## The menu column, top to bottom (LOG IN is the plaque top right, not in the column).
+const COLUMN: Array[String] = ["continue", "new_game", "shop", "settings", "quit"]
 const TAGLINE_Y := 210.0
 const TAGLINE_COLOR := Color("#B8F0F0")
 const LOGO_CENTER := Vector2(640, 120)
@@ -60,9 +83,7 @@ var _logo: TextureRect
 var _logo_ghost: TextureRect
 var _glitch_wait := 5.0
 var _glitch_left := 0.0
-var _banner: Control
-var _banner_name: Label
-var _banner_caption: Label
+var _banner: StoneButton
 
 
 func _ready() -> void:
@@ -104,6 +125,7 @@ func _build() -> void:
 		_build_animated_layers()
 
 	_press = UiKit.menu_label("", 20)
+	_press.add_theme_font_override(&"font", StoneButton.font())   # the menu font, not the old one
 	_press.size = Vector2(STAGE.x, 40)
 	_press.position = Vector2(0, PRESS_Y - 20)
 	_stage.add_child(_press)
@@ -134,10 +156,17 @@ func _build() -> void:
 		"quit": quit_pressed.emit,
 	}
 	for id: String in actions:
-		var b := UiKit.menu_button("", actions[id])
+		var kind := "plaque" if id == "login" else "button"
+		var b := StoneButton.create("", actions[id], kind, Vector2.ZERO, DECOR.get(id, []))
+		b.caption_size = PLAQUE_FONT_SIZE if id == "login" else MENU_FONT_SIZE
 		b.focus_entered.connect(func() -> void: _last_focus = b)
 		_menu.add_child(b)
 		buttons[id] = b
+	var login: StoneButton = buttons["login"]
+	login.icon_texture = StoneButton._load("icon_key.png")
+	login.icon_at = LOGIN_ICON_AT
+	login.caption_center = LOGIN_TEXT_AT
+	buttons["login"].shard_sides = [-1]   # at the screen's right edge
 	buttons["quit"].visible = not OS.has_feature("web")
 	_build_banner()
 	SaveData.account_changed.connect(_update_texts)
@@ -175,6 +204,7 @@ func _build_animated_layers() -> void:
 	_place_logo(0.0)
 
 	var tagline := UiKit.menu_label("Only one version can exist.", 22, TAGLINE_COLOR)
+	tagline.add_theme_font_override(&"font", StoneButton.font())
 	tagline.size = Vector2(STAGE.x, 40)
 	tagline.position = Vector2(0, TAGLINE_Y - 20)
 	_stage.add_child(tagline)
@@ -210,32 +240,29 @@ func _update_texts() -> void:
 		"login": "menu_logout" if SaveData.is_logged_in() else "menu_login",
 		"settings": "menu_settings", "quit": "menu_quit" }
 	for id: String in ids:
-		buttons[id].text = Texts.t(ids[id])
-	_banner_caption.text = Texts.t("account_playing_as")
-	_banner_name.text = SaveData.username if SaveData.is_logged_in() else Texts.t("account_guest")
-	_banner_name.add_theme_color_override(&"font_color", UiKit.MENU_FOCUS if SaveData.is_logged_in() else UiKit.MENU_TEXT)
+		(buttons[id] as StoneButton).caption = Texts.t(ids[id])
+	_banner.small_caption = Texts.t("account_playing_as")
+	_banner.caption = _fit(SaveData.username if SaveData.is_logged_in() else Texts.t("account_guest"))
 
 
-## Top left of the menu: "PLAYING AS" and the username, or GUEST.
+## A long username is cut with "..." so it stays on the plaque.
+func _fit(who: String) -> String:
+	var fnt := StoneButton.font()
+	var room := _banner.size.x - 40.0
+	if fnt.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT_SIZE).x <= room:
+		return who
+	while who.length() > 1 and fnt.get_string_size(who + "...", HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT_SIZE).x > room:
+		who = who.left(-1)
+	return who + "..."
+
+
+## Top left of the menu: a stone plaque with "PLAYING AS" and the username, or GUEST.
 func _build_banner() -> void:
-	_banner = UiKit.menu_panel(BANNER_SIZE)
-	_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_banner = StoneButton.plaque(DECOR["banner"])
+	_banner.caption_size = NAME_FONT_SIZE
+	_banner.small_size = PLAQUE_SMALL_SIZE
 	_banner.position = BANNER_POS
-	_banner.size = BANNER_SIZE
-	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_child(_banner)
-	var box := VBoxContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override(&"separation", 2)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_banner.add_child(box)
-	_banner_caption = UiKit.menu_label("", 12, UiKit.MENU_TEXT_DISABLED)
-	box.add_child(_banner_caption)
-	_banner_name = UiKit.menu_label("", 20)
-	_banner_name.clip_text = true
-	_banner_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	box.add_child(_banner_name)
 
 
 # ---------------------------------------------------------------- title <-> menu
@@ -247,23 +274,26 @@ func open_menu() -> void:
 	mode = Mode.MENU
 	_press.visible = false
 	buttons["continue"].disabled = not SaveData.has_progress()
+	(buttons["continue"] as StoneButton).refresh()
 	_menu.visible = true
 	var shown: Array = []
 	var y := MENU_FIRST_Y
-	for id: String in buttons:
+	for id: String in COLUMN:
 		var b: Button = buttons[id]
 		if not b.visible:
 			continue
-		b.size = UiKit.MENU_BUTTON_SIZE
 		b.position = Vector2(MENU_X - b.size.x / 2, y - b.size.y / 2)
 		y += MENU_STEP
 		shown.append(b)
+	var login: Button = buttons["login"]
+	login.position = LOGIN_POS
 	if _menu_tween:
 		_menu_tween.kill()
 	_menu_tween = create_tween().set_parallel(true)
 	_menu_tween.tween_property(_dim, "modulate:a", 1.0, 0.3)
-	_banner.modulate.a = 0.0
-	_menu_tween.tween_property(_banner, "modulate:a", 1.0, 0.3)
+	for plaque: Control in [_banner, login]:
+		plaque.modulate.a = 0.0
+		_menu_tween.tween_property(plaque, "modulate:a", 1.0, 0.3)
 	for i in shown.size():
 		var b: Button = shown[i]
 		var end_y := b.position.y
@@ -273,6 +303,29 @@ func open_menu() -> void:
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_menu_tween.tween_property(b, "modulate:a", 1.0, 0.3).set_delay(i * 0.05)
 	UiKit.link_focus(shown)
+	_link_login(login)
+
+
+## LOG IN sits outside the column: Right from any column button, or Up from the first usable one,
+## goes to it; Down or Left from it goes back to the first usable button.
+func _link_login(login: Button) -> void:
+	UiKit.link_focus([login], true, false)   # its click sound
+	var usable: Array[Button] = []
+	for id: String in COLUMN:
+		var b: Button = buttons[id]
+		if b.visible and not b.disabled:
+			usable.append(b)
+	if usable.is_empty():
+		return
+	for b in usable:
+		b.focus_neighbor_right = b.get_path_to(login)
+	usable[0].focus_neighbor_top = usable[0].get_path_to(login)
+	usable[0].focus_previous = usable[0].focus_neighbor_top
+	for side in [&"focus_neighbor_bottom", &"focus_neighbor_left", &"focus_next"]:
+		login.set(side, login.get_path_to(usable[0]))
+	login.focus_neighbor_top = NodePath(".")     # nothing above or right of it: stay
+	login.focus_neighbor_right = NodePath(".")
+	login.focus_previous = login.get_path_to(usable[usable.size() - 1])
 
 
 ## Esc in the menu: back to "PRESS ANY KEY".
