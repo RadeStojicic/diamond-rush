@@ -8,7 +8,7 @@ extends Node
 ## Until A's level is merged (Sync 1) level.tscn is an empty stub: the flow still runs and
 ## F8 (debug builds) finishes the current room.
 
-enum State { TITLE, ROOM, ENDING, CREDITS }
+enum State { TITLE, ROOM, ENDING, CREDITS, INTRO }
 
 const TITLE_SCENE: PackedScene = preload("res://scenes/ui/title.tscn")
 const PAUSE_SCENE: PackedScene = preload("res://scenes/ui/pause.tscn")
@@ -31,6 +31,11 @@ var _pause: Control = null
 var _shop: Control = null
 var _complete: Control = null # "room complete" panel
 var _busy := false            # a transition is running: ignore input and signals that start another
+var _sounds: LevelSounds = null   # the game's sounds and music (scripts/fx/level_sounds.gd)
+
+
+## The intro film plays when the game starts (scripts that test the menu turn it off first).
+var play_intro := true
 
 
 func _ready() -> void:
@@ -40,7 +45,13 @@ func _ready() -> void:
 	GameSettings.load_and_apply()
 	EventBus.room_completed.connect(_on_room_completed)
 	EventBus.final_diamond_touched.connect(_on_final_diamond_touched)
-	_show_title()
+	_sounds = LevelSounds.new()
+	add_child(_sounds)
+	_sounds.attach(level)
+	if play_intro:
+		_show_intro()   # the intro film when the game starts, then the title
+	else:
+		_show_title()
 
 
 func has_level() -> bool:
@@ -51,6 +62,7 @@ func has_level() -> bool:
 
 func _show_title() -> void:
 	state = State.TITLE
+	_sounds.active = false   # room1 runs silently behind the menu
 	_close_room_complete()
 	_set_paused(false)
 	_hud.hide()
@@ -72,6 +84,25 @@ func _on_new_game() -> void:
 		_enter_room(Consts.ROOMS[0]))
 
 
+## The intro film (assets/story/videos/start) when the game starts; then the title screen.
+func _show_intro() -> void:
+	state = State.INTRO
+	_sounds.active = false
+	_hud.hide()
+	Audio.stop_music(0.5)
+	var film := Film.create(Film.INTRO, Film.INTRO_CUT_END)   # without its last 5 seconds
+	film.finished.connect(_on_intro_finished)
+	_set_screen(film)
+
+
+func _on_intro_finished() -> void:
+	while _busy:   # a missing film ends while the fade into it still runs
+		await get_tree().process_frame
+	if state != State.INTRO:
+		return
+	await _with_fade(_show_title)
+
+
 ## Old name, kept for scripts that start a game directly.
 func _on_play() -> void:
 	await _on_new_game()
@@ -91,6 +122,7 @@ func _on_continue() -> void:
 
 func _enter_room(id: String) -> void:
 	state = State.ROOM
+	_sounds.active = true   # before loading: the room's music starts with it
 	_close_room_complete()
 	_load_room(id, true)
 	_hud.show()
@@ -106,7 +138,10 @@ func _on_room_completed(completed_id: String) -> void:
 	var next := next_room(completed_id)
 	var got := _room_result()
 	if next.is_empty():
+		# the last room (the third diamond is in place): straight into the ending film, no panel
 		SaveData.clear_progress()   # the game is finished
+		await _with_fade(_show_ending)
+		return
 	else:
 		SaveData.save_progress(next, got["fragments"], got["key"])
 		if bool(level.get("old_hero_thawed")):
@@ -171,6 +206,7 @@ func _on_final_diamond_touched() -> void:
 
 func _show_ending() -> void:
 	state = State.ENDING
+	_sounds.active = false
 	SaveData.clear_progress()   # the game is finished: CONTINUE is off again
 	_hud.hide()
 	_set_input(false)

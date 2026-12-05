@@ -9,9 +9,21 @@ const WALK_FPS := 8.0
 const IDLE_FPS := 2.0
 ## Farther than this from his tile (in tiles) the old hero fades over instead of walking.
 const JUMP_TILES := 1.6
+## Standing figures (hero, old hero) are drawn this many px higher than the cell centre, so
+## their feet stand inside the floor tile and not on its lower edge, where the wall below starts
+## (that edge made them look as if they walked along the top of the wall).
+const FIGURE_LIFT := 10.0
+## The feet of a lifted figure, below the cell centre (the pictures' feet are 2 px above the cell edge).
+const FEET_Y := Consts.TILE * 0.5 - 2.0 - FIGURE_LIFT
+## Soft shadow on the floor under the feet: width (tiles), height (px), darkness.
+const SHADOW_HEIGHT := 9.0
+const SHADOW_ALPHA := 0.6
+const OLD_SHADOW_WIDTH := 0.42
 
 var _art: ThemeArt = null
 var _old: Sprite2D
+var _old_shadow: Sprite2D
+static var _shadow_tex: Texture2D = null
 var _old_target := Vector2.ZERO
 var _jumping := false
 var _walk_time := 0.0
@@ -25,6 +37,8 @@ func setup(art: ThemeArt, state: SimState) -> void:
 	_art = art
 	_jumping = false
 	_last_msec = Time.get_ticks_msec()
+	_old_shadow = make_shadow(OLD_SHADOW_WIDTH)
+	add_child(_old_shadow)
 	_old = _sprite(art.old_hero_idle)
 	_old.position = _center(state.follower)
 	_old_target = _old.position
@@ -49,8 +63,11 @@ func old_hero_visible() -> bool:
 
 func _sync_old(state: SimState, delta: float, speed: float, t: float) -> void:
 	_old.visible = state.follower.x >= 0 and not _art.old_hero_idle.is_empty()
+	_old_shadow.visible = _old.visible
 	if not _old.visible:
 		return
+	_old_shadow.position = _old.position + Vector2(0.0, FEET_Y)
+	_old_shadow.modulate.a = _old.modulate.a
 	var target := _center(state.follower)
 	if target != _old_target:
 		_old_target = target
@@ -88,6 +105,7 @@ func _sprite(frames: Array[Texture2D]) -> Sprite2D:
 	var s := Sprite2D.new()
 	s.texture = frames[0] if not frames.is_empty() else null
 	s.scale = Vector2.ONE * ThemeArt.ART_SCALE
+	s.offset = Vector2(0.0, -FIGURE_LIFT) / s.scale.y   # feet inside the floor tile
 	s.visible = false
 	add_child(s)
 	return s
@@ -95,3 +113,26 @@ func _sprite(frames: Array[Texture2D]) -> Sprite2D:
 
 static func _center(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+
+
+## A soft dark oval for the floor under a standing figure, `width_tiles` wide (the hero uses it too).
+static func make_shadow(width_tiles: float) -> Sprite2D:
+	if _shadow_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0, 1))
+		g.set_color(1, Color(0, 0, 0, 0))
+		g.add_point(0.55, Color(0, 0, 0, 0.75))
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.width = 64
+		tex.height = 64
+		_shadow_tex = tex
+	var s := Sprite2D.new()
+	s.texture = _shadow_tex
+	s.scale = Vector2(width_tiles * Consts.TILE, SHADOW_HEIGHT) / 64.0
+	s.self_modulate = Color(1, 1, 1, SHADOW_ALPHA)
+	s.visible = false
+	return s
