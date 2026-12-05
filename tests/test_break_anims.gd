@@ -105,3 +105,45 @@ func _bush_next_to_floor(s: SimState) -> Array:
 						and s.get_floor(from) == SimTypes.Floor.NONE:
 					return [from, c]
 	return [Vector2i(-1, -1), Vector2i(-1, -1)]
+
+
+# ---- room 3: cactus, sun plate, boulder (README_CACTUS, README_SUN_PLATE, README_BOULDER) ----
+
+func test_room3_uses_the_new_cactus_plate_and_boulder() -> void:
+	var art := ThemeArt.for_theme("tomb")
+	assert_eq(art.cactus_frames.size(), 1, "one cactus picture")
+	assert_true(art.cactus_frames[0].resource_path.ends_with("tomb/cactus.png"), art.cactus_frames[0].resource_path)
+	assert_eq(art.cactus_crush.size(), 8, "8 crush frames")
+	assert_eq(art.sun_plate_glow.size(), 4, "pressed, glow 1, glow 2, glow 1")
+	assert_eq(art.sun_plate_glow[0], art.sun_plate_frames[1], "the loop starts on the pressed picture")
+	assert_eq(art.sun_plate_glow[1], art.sun_plate_glow[3], "glow 1 twice")
+	assert_true(art.boulders[0].resource_path.ends_with("tomb/tomb_boulder.png"), "the sandstone boulder, uncut")
+
+
+func test_a_held_plate_glows_and_goes_dark_when_let_go() -> void:
+	var level := _level("room3")
+	var world: LevelRenderer = level.get_room_container()
+	var plate := Vector2i(5, 20)
+	var art := world.theme_art()
+	level.state.hero.cell = plate
+	level.run_tick(SimInput.new())
+	world.draw(level.state, 0.0)
+	assert_eq(world.sun_plate_frame_name(plate), "pressed", "down")
+	world._plate_down_since[plate] -= LevelRenderer.PLATE_GLOW_FRAME * 1.5
+	world.draw(level.state, 0.0)
+	assert_eq(world._sun_plate_sprites[plate].texture, art.sun_plate_glow[1], "glowing after 0.2 s")
+	assert_eq(world.sun_plate_frame_name(plate), "pressed", "still counts as pressed")
+	level.state.hero.cell = plate + Vector2i.RIGHT
+	level.run_tick(SimInput.new())
+	world.draw(level.state, 0.0)
+	assert_eq(world.sun_plate_frame_name(plate), "up", "let go")
+	_free(level)
+
+
+func test_a_crushed_cactus_plays_its_frames_under_the_boulder() -> void:
+	var level := _level("room3")
+	var world: LevelRenderer = level.get_room_container()
+	var before := world.get_node("FloorSprites").get_child_count()
+	world.show_crushed(Vector2i(3, 23), SimTypes.Kind.CACTUS)
+	assert_eq(world.get_node("FloorSprites").get_child_count(), before + 1, "the crush frames on the floor layer")
+	_free(level)

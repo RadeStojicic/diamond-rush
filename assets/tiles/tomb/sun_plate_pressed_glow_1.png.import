@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://kj5i7qo3y88l"
-path="res://.godot/imported/cactus_1.png-1ba8ce2251eea3b7c08e68555c85caff.ctex"
+uid="uid://c55mjn7ili487"
+path="res://.godot/imported/sun_plate_pressed_glow_1.png-f52eb57c9c1b1007a658354b7b205c3f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/tiles/tomb/cactus_1.png"
-dest_files=["res://.godot/imported/cactus_1.png-1ba8ce2251eea3b7c08e68555c85caff.ctex"]
+source_file="res://assets/tiles/tomb/sun_plate_pressed_glow_1.png"
+dest_files=["res://.godot/imported/sun_plate_pressed_glow_1.png-f52eb57c9c1b1007a658354b7b205c3f.ctex"]
 
 [params]
 

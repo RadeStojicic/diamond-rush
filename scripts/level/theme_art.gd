@@ -136,11 +136,14 @@ var glow: Texture2D
 ## Room 3 (empty / null in other themes).
 var has_wall_extras := false
 var cactus_frames: Array[Texture2D] = []
+var cactus_crush: Array[Texture2D] = []      # a boulder landing on it (README_CACTUS)
 var scorpion_frames: Array[Texture2D] = []    # walk 1..4 (the first one also standing)
 var scorpion_squashed: Texture2D
 ## Break animation of each bush picture (BREAK_ANIMS; empty: the tile just disappears).
 var break_sets: Array = []                     # of Array[Texture2D]
 var sun_plate_frames: Array[Texture2D] = []   # up, pressed
+## While a plate stays pressed (README_SUN_PLATE): pressed, glow_1, glow_2, glow_1, ... ([] = no glow).
+var sun_plate_glow: Array[Texture2D] = []
 var exit_closed: Texture2D                    # an exit gate inside the level (the altar gate)
 var spike_face_left: Texture2D                # the right wall's face (spikes point left)
 var spike_face_right: Texture2D
@@ -331,8 +334,10 @@ func _build(p_theme: String) -> void:
 	bat_scale = ART_SCALE if not bat_frames.is_empty() else 1.0
 	if bat_frames.is_empty():
 		bat_frames = [PlaceholderArt.object_texture(SimTypes.Kind.BAT)]
-	# one picture for every cactus: cactus_2 is a darker green and looked like another plant
-	cactus_frames = _theme_frames(["cactus_1"])
+	cactus_frames = _theme_frames(["cactus"])  # one picture for every cactus
+	cactus_crush = _theme_frames(["cactus_crush/cactus_crush_1", "cactus_crush/cactus_crush_2",
+		"cactus_crush/cactus_crush_3", "cactus_crush/cactus_crush_4", "cactus_crush/cactus_crush_5",
+		"cactus_crush/cactus_crush_6", "cactus_crush/cactus_crush_7", "cactus_crush/cactus_crush_8"])
 	scorpion_frames = _theme_frames(["scorpion/scorpion_walk_1", "scorpion/scorpion_walk_2",
 		"scorpion/scorpion_walk_3", "scorpion/scorpion_walk_4"])
 	scorpion_squashed = _theme_texture("scorpion/scorpion_squashed")
@@ -351,6 +356,10 @@ func _build(p_theme: String) -> void:
 			break
 		break_sets.append(frames)
 	sun_plate_frames = _theme_frames(["sun_plate", "sun_plate_pressed"])
+	var plate_glow := _theme_frames(["sun_plate_pressed_glow_1", "sun_plate_pressed_glow_2"])
+	sun_plate_glow = []
+	if plate_glow.size() == 2 and sun_plate_frames.size() == 2:
+		sun_plate_glow.assign([sun_plate_frames[1], plate_glow[0], plate_glow[1], plate_glow[0]])
 	exit_closed = _theme_texture("altar_gate_closed")
 	spike_face_left = _theme_texture("spike_wall_face_left")
 	spike_face_right = _theme_texture("spike_wall_face_right")

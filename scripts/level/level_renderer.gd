@@ -35,6 +35,9 @@ const BREAK_FRAME_TIME := 0.07
 ## A walking scorpion bobs this many px; a squashed one stays this long before it fades.
 const SCORPION_BOB_PX := 1.5
 const SQUASHED_STAY := 0.8
+## A pressed sun plate glows (README_SUN_PLATE: 0.2 s per frame); a cactus crush (0.06 s per frame).
+const PLATE_GLOW_FRAME := 0.2
+const CACTUS_CRUSH_FRAME := 0.06
 ## Chest opening frame (guide: closed -> opening 0.1 s -> open).
 const CHEST_OPENING_TIME := 0.1
 ## Ice shards when thin ice breaks or an icicle shatters.
@@ -137,6 +140,7 @@ var _decor_cells: Dictionary = {}
 var _spikes: SpikeWallView = null
 var _companions: CompanionView = null
 var _sun_plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
+var _plate_down_since: Dictionary[Vector2i, float] = {}   # seconds (ticks clock) a plate went down
 var _exit_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _exit_sprites_open := false
 var _floor_sprites: Node2D = null   # under the objects: sun plates, the altar gate
@@ -1504,6 +1508,7 @@ static func _make_tile_set(texture: Texture2D, count: int) -> TileSet:
 
 func _build_sun_plates(state: SimState) -> void:
 	_sun_plate_sprites.clear()   # in _floor_sprites, which rebuild() empties
+	_plate_down_since.clear()
 	if _art.sun_plate_frames.size() < 2:
 		return
 	for cell in state.sun_plates:
@@ -1516,15 +1521,27 @@ func _build_sun_plates(state: SimState) -> void:
 
 
 func _sync_sun_plates(state: SimState) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
 	for cell: Vector2i in _sun_plate_sprites:
-		_sun_plate_sprites[cell].texture = _art.sun_plate_frames[1 if state.plates_pressed.has(cell) else 0]
+		if not state.plates_pressed.has(cell):
+			_plate_down_since.erase(cell)
+			_sun_plate_sprites[cell].texture = _art.sun_plate_frames[0]
+			continue
+		# held down: pressed, then glowing (pressed, glow_1, glow_2, glow_1, ...) from the moment it went down
+		if not _plate_down_since.has(cell):
+			_plate_down_since[cell] = now
+		var glow := _art.sun_plate_glow
+		if glow.is_empty():
+			_sun_plate_sprites[cell].texture = _art.sun_plate_frames[1]
+		else:
+			_sun_plate_sprites[cell].texture = glow[int((now - _plate_down_since[cell]) / PLATE_GLOW_FRAME) % glow.size()]
 
 
 ## "pressed" / "up" on the sun plate at cell ("" without one), for tests.
 func sun_plate_frame_name(cell: Vector2i) -> String:
 	if not _sun_plate_sprites.has(cell):
 		return ""
-	return "pressed" if _sun_plate_sprites[cell].texture == _art.sun_plate_frames[1] else "up"
+	return "up" if _sun_plate_sprites[cell].texture == _art.sun_plate_frames[0] else "pressed"
 
 
 ## Exit cells below row 0 get the theme's gate picture (room 3: the altar gate) while closed.
@@ -1721,6 +1738,21 @@ func show_crushed(cell: Vector2i, kind: SimTypes.Kind, facing_left := false) -> 
 		fade.tween_interval(SQUASHED_STAY)
 		fade.tween_property(flat, "modulate:a", 0.0, 0.5)
 		fade.tween_callback(flat.queue_free)
+		return
+	if kind == SimTypes.Kind.CACTUS and _art.cactus_crush.size() > 1:
+		# README_CACTUS: its crush frames on the floor, the boulder falling on through it drawn on top
+		var crush := Sprite2D.new()
+		crush.texture = _art.cactus_crush[0]
+		crush.scale = Vector2.ONE * float(Consts.TILE) / crush.texture.get_width()
+		crush.position = at
+		_floor_sprites.add_child(crush)
+		var anim := crush.create_tween()
+		for f in range(1, _art.cactus_crush.size()):
+			anim.tween_interval(CACTUS_CRUSH_FRAME)
+			anim.tween_callback(crush.set.bind(&"texture", _art.cactus_crush[f]))
+		anim.tween_interval(CACTUS_CRUSH_FRAME)
+		anim.tween_property(crush, "modulate:a", 0.0, 0.15)
+		anim.tween_callback(crush.queue_free)
 		return
 	if frames.is_empty():
 		return

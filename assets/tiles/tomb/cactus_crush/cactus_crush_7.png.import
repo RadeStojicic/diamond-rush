@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cgxcf0rpvembo"
-path="res://.godot/imported/cactus_2.png-8b040f1e3d804428f56b4153481e2139.ctex"
+uid="uid://cft4gnvead84o"
+path="res://.godot/imported/cactus_crush_7.png-c8319d859828920606243643c6100c26.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/tiles/tomb/cactus_2.png"
-dest_files=["res://.godot/imported/cactus_2.png-8b040f1e3d804428f56b4153481e2139.ctex"]
+source_file="res://assets/tiles/tomb/cactus_crush/cactus_crush_7.png"
+dest_files=["res://.godot/imported/cactus_crush_7.png-c8319d859828920606243643c6100c26.ctex"]
 
 [params]
 
