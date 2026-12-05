@@ -87,7 +87,23 @@
 		"pause_main_menu": "GLAVNI MENI",
 		"room_complete_title": "SOBA ZAVRŠENA",
 		"room_complete_fragments": "{n} / {total}",
-		"room_complete_next": "SLEDEĆA SOBA"
+		"room_complete_next": "SLEDEĆA SOBA",
+		"menu_login": "PRIJAVA",
+		"menu_logout": "ODJAVA",
+		"account_guest": "GOST",
+		"account_playing_as": "IGRAŠ KAO",
+		"login_title": "PRIJAVA",
+		"login_hint": "Prijava je potrebna samo za kupovinu skinova. Možeš da igraš i kao gost.",
+		"login_username": "Korisničko ime",
+		"login_email": "Email (za potvrdu plaćanja)",
+		"login_ok": "PRIJAVI SE",
+		"login_cancel": "OTKAŽI",
+		"login_invalid_username": "Korisničko ime: 3-20 slova, brojeva ili _.",
+		"login_invalid_email": "Unesi ispravan email.",
+		"logout_confirm": "Odjaviti nalog „{name}“?",
+		"shop_login_to_buy": "Prijavi se",
+		"shop_login_hint": "Prijavi se da bi kupio skinove. Kao gost možeš normalno da igraš.",
+		"shop_account": "Prijavljen kao {name}. Potvrda plaćanja stiže na {email}."
 	},
 	"en": {
 		"shop_title": "Shop",
@@ -177,6 +193,22 @@
 		"pause_main_menu": "MAIN MENU",
 		"room_complete_title": "ROOM COMPLETE",
 		"room_complete_fragments": "{n} / {total}",
-		"room_complete_next": "NEXT ROOM"
+		"room_complete_next": "NEXT ROOM",
+		"menu_login": "LOG IN",
+		"menu_logout": "LOG OUT",
+		"account_guest": "GUEST",
+		"account_playing_as": "PLAYING AS",
+		"login_title": "LOG IN",
+		"login_hint": "You only need to log in to buy skins. You can play as a guest.",
+		"login_username": "Username",
+		"login_email": "Email (for the payment receipt)",
+		"login_ok": "LOG IN",
+		"login_cancel": "CANCEL",
+		"login_invalid_username": "Username: 3-20 letters, numbers or _.",
+		"login_invalid_email": "Enter a valid email.",
+		"logout_confirm": "Log out of \"{name}\"?",
+		"shop_login_to_buy": "Log in to buy",
+		"shop_login_hint": "Log in to buy skins. As a guest you can play normally.",
+		"shop_account": "Logged in as {name}. The payment receipt goes to {email}."
 	}
 }

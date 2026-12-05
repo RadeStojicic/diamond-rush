@@ -195,6 +195,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"pause"):
 		if _shop != null:
+			if _shop.has_popup():
+				return   # the login panel on top closes itself
 			close_shop()
 		elif _pause != null:
 			resume()
