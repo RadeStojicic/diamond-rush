@@ -29,6 +29,10 @@ export class Store {
     return this.orders[id] ?? null;
   }
 
+  listOrders() {
+    return Object.values(this.orders);
+  }
+
   saveOrder(order) {
     this.orders[order.id] = order;
     this.#write("orders.json", this.orders);
