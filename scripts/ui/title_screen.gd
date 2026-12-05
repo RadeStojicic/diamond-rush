@@ -125,6 +125,7 @@ func _build() -> void:
 		_build_animated_layers()
 
 	_press = UiKit.menu_label("", 20)
+	_press.add_theme_font_override(&"font", StoneButton.font())   # the menu font, not the old one
 	_press.size = Vector2(STAGE.x, 40)
 	_press.position = Vector2(0, PRESS_Y - 20)
 	_stage.add_child(_press)
@@ -203,6 +204,7 @@ func _build_animated_layers() -> void:
 	_place_logo(0.0)
 
 	var tagline := UiKit.menu_label("Only one version can exist.", 22, TAGLINE_COLOR)
+	tagline.add_theme_font_override(&"font", StoneButton.font())
 	tagline.size = Vector2(STAGE.x, 40)
 	tagline.position = Vector2(0, TAGLINE_Y - 20)
 	_stage.add_child(tagline)

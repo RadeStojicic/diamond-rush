@@ -64,7 +64,6 @@ var interactive := true
 ## Which crystal shards show when selected: -1 left, 1 right.
 var shard_sides: Array = [-1, 1]
 
-static var _font: Font = null
 
 var _slab: NinePatchRect
 var _ring: NinePatchRect
@@ -255,21 +254,13 @@ func pressed_darkened() -> bool:
 	return _slab.modulate.r < 1.0
 
 
-## The menu font: B's chunky PixelifySans (as in the designer's preview); without it the pixel
-## font made a little bolder.
-const MENU_FONT := "res://assets/fonts/PixelifySans.ttf"
+## The menu font: B's chunky PixelifySans, as in the designer's preview. Preloaded, so it is always
+## there (also in an exported game) and the old system font is never used in the menu.
+const MENU_FONT: Font = preload("res://assets/fonts/PixelifySans.ttf")
 
 
 static func font() -> Font:
-	if _font == null:
-		if ResourceLoader.exists(MENU_FONT):
-			_font = load(MENU_FONT) as Font
-		else:
-			var f := FontVariation.new()
-			f.base_font = UiKit.pixel_font()
-			f.variation_embolden = 0.6
-			_font = f
-	return _font
+	return MENU_FONT
 
 
 func _draw_face() -> void:
