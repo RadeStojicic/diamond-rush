@@ -255,13 +255,20 @@ func pressed_darkened() -> bool:
 	return _slab.modulate.r < 1.0
 
 
-## The menu font, a little bolder so the letters read as chunky as the designer's.
+## The menu font: B's chunky PixelifySans (as in the designer's preview); without it the pixel
+## font made a little bolder.
+const MENU_FONT := "res://assets/fonts/PixelifySans.ttf"
+
+
 static func font() -> Font:
 	if _font == null:
-		var f := FontVariation.new()
-		f.base_font = UiKit.pixel_font()
-		f.variation_embolden = 0.6
-		_font = f
+		if ResourceLoader.exists(MENU_FONT):
+			_font = load(MENU_FONT) as Font
+		else:
+			var f := FontVariation.new()
+			f.base_font = UiKit.pixel_font()
+			f.variation_embolden = 0.6
+			_font = f
 	return _font
 
 
