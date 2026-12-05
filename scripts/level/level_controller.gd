@@ -40,6 +40,17 @@ signal ice_escape_finished()
 signal ice_hole_opened(cell: Vector2i)
 ## The hero first stands next to the frozen old hero (B: short glitch).
 signal frozen_hero_found(cell: Vector2i)
+## Room 3 (tomb) signals for Developer B's sounds and music, level-local like the ones above.
+## A falling boulder crushed a cactus (a scorpion also emits EventBus.snake_killed: enemy squashed).
+signal cactus_crushed(cell: Vector2i)
+signal scorpion_killed(cell: Vector2i)
+## A sun plate went down / came up (click), a stone door opened / closed / slammed for good.
+signal sun_plate_changed(cell: Vector2i, pressed: bool)
+signal sun_door_changed(cell: Vector2i, open: bool)
+## Floor 4: the spiked walls started (fast drums), moved one column (stone grind), stopped (calm).
+signal walls_started()
+signal walls_moved(step: int)
+signal walls_stopped()
 
 ## Room loaded automatically on _ready (debug_level.tscn sets "room1"; Developer B's flow leaves it empty).
 @export var autoload_room := ""
@@ -85,6 +96,16 @@ const ICE_ESCAPE_MESSAGE := "r2_escape"
 const ICE_BREAK_SHAKE_PX := 3.0
 const ICE_BREAK_SHAKE_TIME := 0.12
 const FROZEN_HERO_MESSAGES: PackedStringArray = ["r2_old_hero_0", "r2_old_hero_1", "r2_old_hero_2"]
+## Room 3 texts (levels/room3.json "texts" until B adds them to data/texts.json).
+const TOMB_START_LINES: PackedStringArray = ["r3_old_hero_start"]
+const TOMB_DOOR_FRAGMENTS := "r3_door_fragments"
+const TOMB_DOOR_SEALED := "r3_door_sealed"
+const TOMB_WALLS := "r3_walls"
+const TOMB_GATE_OPEN := "r3_gate_open"
+const WALL_STEP_SHAKE_PX := 5.0
+const WALL_STEP_SHAKE_TIME := 0.15
+## The story flag B's flow sets when the old hero thawed in room 2 (he follows in room 3).
+const OLD_HERO_FLAG := "old_hero_thawed"
 
 ## The room's own fallback texts (levels/<room>.json "texts"), see _show_message.
 var _room_texts: Dictionary = {}
@@ -100,11 +121,21 @@ var _initial: SimState = null
 var _undo_stack: Array[SimState] = []
 ## The room as it was when the hero reached the current checkpoint (null = none yet this room).
 var _checkpoint_state: SimState = null
+## Room 3: the state when the spiked walls started (a crush starts floor 4 again from here), and
+## the old hero's line that waits until the player has control.
+var _trap_state: SimState = null
+var _start_lines_pending := false
+var _door_hint_cooldown := 0.0
 ## Game over card (_show_try_again): under the HUD's layer 5.
 const TRY_AGAIN_LAYER := 4
 const TRY_AGAIN_HOLD := 1.1
 const TRY_AGAIN_SHADE := Color(0.08, 0.0, 0.0, 0.6)
 const TRY_AGAIN_GOLD := Color("#F2D27A")
+## The checkpoint card: its top edge (px from the top of the screen, under B's HUD bar and room title) and how long
+## it stays before fading.
+const CHECKPOINT_CARD_TOP := 158.0
+const CHECKPOINT_CARD_HOLD := 1.0
+var _checkpoint_card: CanvasLayer = null
 var _input_enabled := true
 var _anim_locked := false
 ## Debug camera fly mode (F2): the hero gets no input while the camera flies.
@@ -163,6 +194,10 @@ func _process(delta: float) -> void:
 		_fly_point = CameraRig.clamp_center(_fly_point + v * FLY_SPEED * delta, _camera.view_size(), _world.level_size(), _world.level_top())
 	_lock_time = maxf(_lock_time - delta, 0.0)
 	_gate_hint_cooldown = maxf(_gate_hint_cooldown - delta, 0.0)
+	_door_hint_cooldown = maxf(_door_hint_cooldown - delta, 0.0)
+	if _start_lines_pending and _input_enabled and not is_intro_playing() and not is_dialog_open():
+		_start_lines_pending = false
+		_start_dialog(TOMB_START_LINES)  # "I'm coming with you..." once the player can play
 	if not is_dialog_open():
 		_advance(delta)
 	else:
@@ -248,11 +283,15 @@ func load_room(p_room_id: String) -> void:
 	_close_dialog()
 	_escape_shaking = false
 	_initial = result.state
+	if _initial.follower.x >= 0 and not _old_hero_with_us():
+		_initial.follower = Vector2i(-1, -1)  # a debug start: he never thawed in this run
+	_start_lines_pending = _initial.follower.x >= 0
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
 	_checkpoint_state = null
+	_trap_state = null
 	_reset_timing()
-	_world.rebuild(state)
+	_world.rebuild(state, _read_room_json(p_room_id).get("look", {}))
 	_camera.level_size = _world.level_size()
 	_camera.level_top = _world.level_top()
 	_snap_camera()
@@ -345,6 +384,7 @@ func restart_room() -> void:
 	state = _initial.duplicate_deep()
 	_undo_stack.clear()
 	_checkpoint_state = null  # R starts the whole room again
+	_trap_state = null
 	_reset_timing()
 	_world.draw(state, 0.0)
 	_snap_camera()
@@ -449,7 +489,9 @@ func _advance(delta: float) -> void:
 		# death has emptied every heart: back to the start of the room with full hearts.
 		_death_timer -= delta
 		if _death_timer <= 0.0:
-			if state.death_cause == "crushed":
+			if state.death_cause == "spikes" and lives > 0 and _trap_state != null:
+				_restart_trap()
+			elif state.death_cause == "crushed":
 				_restart_after_crush()
 			else:
 				_rewind_after_death()
@@ -591,6 +633,21 @@ func _start_again() -> void:
 	lives_changed.emit(lives)
 
 
+## Room 3: the spiked walls caught the hero but he has hearts left: floor 4 starts again from the
+## moment the walls started (walls, chest and boulders as they were).
+func _restart_trap() -> void:
+	_undo_stack.clear()
+	_restore(_trap_state.duplicate_deep())
+	_snap_camera()
+	EventBus.rewound.emit(state.hero.cell)
+	walls_started.emit()
+
+
+## The old hero thawed earlier in this run (B's save flag), so he walks with the hero in room 3.
+static func _old_hero_with_us() -> bool:
+	return is_instance_valid(SaveData) and SaveData.get_flag(OLD_HERO_FLAG)
+
+
 ## After a death: go back DEATH_REWIND_MOVES hero steps (or to the oldest snapshot / the level
 ## start if there are fewer). No lives, no game over (Plan A section 7).
 func _rewind_after_death() -> void:
@@ -670,13 +727,18 @@ func get_text(id: String) -> String:
 
 ## The "texts" block of levels/<room>.json ({ lang: { id: text } }), or {}.
 static func _read_room_texts(p_room_id: String) -> Dictionary:
+	var texts: Variant = _read_room_json(p_room_id).get("texts")
+	return texts if texts is Dictionary else {}
+
+
+## levels/<room>.json as a Dictionary ({} without one). The loader reads the rules from it; the
+## controller only its texts and the renderer's "look".
+static func _read_room_json(p_room_id: String) -> Dictionary:
 	var path := LevelLoader.LEVELS_DIR.path_join(p_room_id + ".json")
 	if not FileAccess.file_exists(path):
 		return {}
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if data is Dictionary and data.get("texts") is Dictionary:
-		return data["texts"]
-	return {}
+	return data if data is Dictionary else {}
 
 
 # ---- room 1 guide: dialog, rumble, hints ----
@@ -806,6 +868,40 @@ func _show_try_again(at_checkpoint: bool) -> void:
 	tween.tween_interval(TRY_AGAIN_HOLD)
 	tween.tween_property(root, "modulate:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
 	tween.tween_callback(layer.queue_free)
+
+
+## "CHECKPOINT" card: the try-again card's gold title punching in at the top of the screen, with
+## what it means under it, then it fades. No shade and no input lock: he keeps walking.
+func _show_checkpoint_card() -> void:
+	if is_instance_valid(_checkpoint_card):
+		_checkpoint_card.queue_free()
+	var layer := CanvasLayer.new()
+	layer.layer = TRY_AGAIN_LAYER
+	add_child(layer)
+	_checkpoint_card = layer
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	box.offset_top = CHECKPOINT_CARD_TOP
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override(&"separation", 2)
+	layer.add_child(box)
+	var title := _card_label(_game_text("checkpoint_title", "CHECKPOINT"), 40, TRY_AGAIN_GOLD, 8)
+	box.add_child(title)
+	box.add_child(_card_label(_game_text("checkpoint_sub", "You start here if you lose every heart"), 18, Color(0.92, 0.9, 0.84), 5))
+	title.resized.connect(func() -> void: title.pivot_offset = title.size / 2.0)  # punch from its centre
+	box.modulate.a = 0.0
+	title.scale = Vector2.ONE * 1.5
+	var tween := box.create_tween()
+	tween.tween_property(box, "modulate:a", 1.0, 0.15)
+	tween.parallel().tween_property(title, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(CHECKPOINT_CARD_HOLD)
+	tween.tween_property(box, "modulate:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
+	tween.tween_callback(layer.queue_free)
+
+
+## The checkpoint card is showing (tests).
+func is_checkpoint_card_shown() -> bool:
+	return is_instance_valid(_checkpoint_card)
 
 
 static func _card_label(text: String, size: int, color: Color, outline: int) -> Label:
@@ -950,6 +1046,8 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.snake_killed.emit(e["cell"])
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
+				if e["cause"] == "spikes":
+					_camera.shake(9.0, 0.4)
 				# a boulder (falling on him or the 2 s hold running out) takes every heart: back to the start
 				lives = 0 if e["cause"] == "crushed" else lives - 1
 				lives_changed.emit(lives)
@@ -976,6 +1074,8 @@ func _emit(events: Array[Dictionary]) -> void:
 				_input.clear()  # no key pressed during the walk onto the chest carries him off it
 				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
 				key_collected.emit(e["cell"])
+				if state.trap_state == SpikeWallRules.RUNNING:
+					_show_message(TOMB_GATE_OPEN)  # room 3: the green diamond opened the altar gate
 			"exit_locked":
 				if _gate_hint_cooldown <= 0.0:
 					_gate_hint_cooldown = GATE_HINT_TIME
@@ -1041,7 +1141,12 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.rotation_warning.emit(e["cell"], e["clockwise"])
 			"checkpoint_reached":
 				_checkpoint_state = state.duplicate_deep()
+				# reached as he steps onto it: he starts again standing on it, not mid-step
+				_checkpoint_state.hero.progress = 0
+				_checkpoint_state.hero.pushing = false
+				_checkpoint_state.hero.buffered = Vector2i.ZERO
 				_world.show_checkpoint_reached(e["cell"])
+				_show_checkpoint_card()
 				checkpoint_reached.emit(e["cell"])
 			"thin_ice_cracked":
 				thin_ice_cracked.emit(e["cell"])
@@ -1078,6 +1183,44 @@ func _emit(events: Array[Dictionary]) -> void:
 			"bat_killed":
 				_world.show_ice_shards(e["cell"])
 				bat_killed.emit(e["cell"])
+			"cactus_crushed":
+				_world.show_crushed(e["cell"], SimTypes.Kind.CACTUS)
+				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+				cactus_crushed.emit(e["cell"])
+			"scorpion_killed":
+				_world.show_crushed(e["cell"], SimTypes.Kind.SCORPION)
+				EventBus.snake_killed.emit(e["cell"])  # the enemy-squashed sound
+				scorpion_killed.emit(e["cell"])
+			"sun_plate_pressed", "sun_plate_released":
+				sun_plate_changed.emit(e["cell"], e["type"] == "sun_plate_pressed")
+			"sun_door_opened":
+				_world.show_door_open(e["cell"])
+				_camera.shake(2.0, 0.3)
+				sun_door_changed.emit(e["cell"], true)
+			"sun_door_closed":
+				_world.show_door_slam(e["cell"])
+				_camera.shake(3.0, 0.2)
+				sun_door_changed.emit(e["cell"], false)
+			"sun_door_slammed":
+				_world.show_door_slam(e["cell"])
+				_camera.shake(7.0, 0.5)
+				sun_door_changed.emit(e["cell"], false)
+			"sun_door_locked":
+				if _door_hint_cooldown <= 0.0:
+					_door_hint_cooldown = GATE_HINT_TIME
+					var door := SunDoorRules.door_at(state, e["cell"])
+					var sealed := door >= 0 and not SunDoorRules.plates_ready(state, door)
+					_show_message(TOMB_DOOR_SEALED if sealed else TOMB_DOOR_FRAGMENTS)
+			"trap_started":
+				_trap_state = state.duplicate_deep()
+				_camera.shake(6.0, 0.4)
+				_show_message(TOMB_WALLS)
+				walls_started.emit()
+			"trap_step":
+				_camera.shake(WALL_STEP_SHAKE_PX, WALL_STEP_SHAKE_TIME)
+				walls_moved.emit(e["step"])
+			"trap_stopped":
+				walls_stopped.emit()
 			_:
 				push_warning("unhandled sim event: %s" % e)
 

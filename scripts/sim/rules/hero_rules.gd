@@ -28,18 +28,25 @@ extends RefCounted
 ## - Walking into a secret wall opens the whole connected passage (secret_found).
 ## - Finishing a step on an R/L block inside a chamber requests a rotation (RotationRules);
 ##   the hero takes no input until it is done.
+## - Room 3: walking into a cactus costs a heart (hero_bitten, cause "cactus") and he stays where he
+##   is; held against it, it hurts again after CACTUS_HURT_TICKS. Walking into a closed sun door
+##   tells the controller what it still needs (sun_door_locked).
 
 ## Constants come from the script, not the Consts autoload node (the sim never touches nodes).
 const C := preload("res://scripts/autoload/consts.gd")
 ## Pressing into thin ice this long (0.3 s) shatters it; the crack grows through CRACK_STAGES pictures.
 const ICE_BREAK_TICKS := 6
 const CRACK_STAGES := 3
+## A cactus can hurt the hero once every 1.5 s.
+const CACTUS_HURT_TICKS := 30
 
 
 static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) -> void:
 	var hero := state.hero
 	if state.hero_dead:
 		return
+	if state.cactus_hurt > 0:
+		state.cactus_hurt -= 1
 	_apply_pending_cut(state, events)
 	if state.rot_chamber >= 0:
 		# Waiting for a chamber rotation: no input (RotationRules).
@@ -101,6 +108,11 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 		_push_attempt(state, target, want, events)
 		return
 	hero.push_charge = C.PUSH_CHARGE_TICKS
+	if target != null and target.kind == SimTypes.Kind.CACTUS:
+		if state.cactus_hurt == 0:
+			state.cactus_hurt = CACTUS_HURT_TICKS
+			events.append({ "type": "hero_bitten", "cell": to, "cause": "cactus" })
+		return
 	if target == null and is_thin_ice(state, to) and not _break_attempt(state, to, input.pressed == want, events):
 		return
 	if can_enter(state, to):
@@ -108,6 +120,9 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 	elif state.in_bounds(to) and state.get_floor(to) == SimTypes.Floor.EXIT and not state.exit_open and target == null:
 		# Walking into the closed gate: the controller shows what is still missing.
 		events.append({ "type": "exit_locked", "cell": to })
+	elif state.in_bounds(to) and state.get_terrain(to) == SimTypes.Terrain.SUN_DOOR and input.pressed == want:
+		# A fresh press against a closed sun door: the controller says what it still needs.
+		events.append({ "type": "sun_door_locked", "cell": to })
 
 
 ## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
@@ -145,7 +160,7 @@ static func can_enter(state: SimState, cell: Vector2i) -> bool:
 		return false
 	var terrain := state.get_terrain(cell)
 	if terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR \
-			or terrain == SimTypes.Terrain.FROZEN or terrain == SimTypes.Terrain.ICE_HOLE or is_thin_ice(state, cell):
+			or terrain == SimTypes.Terrain.FROZEN or terrain == SimTypes.Terrain.ICE_HOLE or terrain == SimTypes.Terrain.SUN_DOOR 			or is_thin_ice(state, cell):
 		return false
 	if state.get_floor(cell) == SimTypes.Floor.EXIT and not state.exit_open:
 		return false

@@ -122,6 +122,19 @@ var _plate_frames: Array[Texture2D] = []
 var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _checkpoint_sprites: Array[Sprite2D] = []
 var _checkpoint_textures: Array[Texture2D] = []  # [inactive, active]
+## Room 3: the level JSON "look" block (decor, sunbeams, pyramid outline, cave tint, background),
+## its node, the spiked walls, the old hero and the mirage, sun plate and in-level exit sprites.
+var _look_data: Dictionary = {}
+var _look: Node2D = null
+## Room 3's sunbeams: under the objects, so they light the floor and do not wash out a cactus.
+var _beams: Node2D = null
+var _decor_cells: Dictionary = {}
+var _spikes: SpikeWallView = null
+var _companions: CompanionView = null
+var _sun_plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
+var _exit_sprites: Dictionary[Vector2i, Sprite2D] = {}
+var _exit_sprites_open := false
+var _floor_sprites: Node2D = null   # under the objects: sun plates, the altar gate
 
 
 func _ready() -> void:
@@ -136,6 +149,28 @@ func _ready() -> void:
 	_friend.name = "Friend"
 	add_child(_friend)
 	move_child(_friend, _hero.get_index())
+	# room 3: spiked walls over the swallowed columns, the tomb look over the level, the old hero and
+	# the mirage just behind the hero
+	_floor_sprites = Node2D.new()
+	_floor_sprites.name = "FloorSprites"
+	add_child(_floor_sprites)
+	move_child(_floor_sprites, _objects.get_index())
+	_beams = Node2D.new()
+	_beams.name = "Sunbeams"
+	add_child(_beams)
+	move_child(_beams, _floor_sprites.get_index())
+	_spikes = SpikeWallView.new()
+	_spikes.name = "SpikeWalls"
+	add_child(_spikes)
+	move_child(_spikes, _friend.get_index())
+	_look = Node2D.new()
+	_look.name = "Look"
+	add_child(_look)
+	move_child(_look, _friend.get_index())
+	_companions = CompanionView.new()
+	_companions.name = "Companions"
+	add_child(_companions)
+	move_child(_companions, _hero.get_index())
 	_overlay = Node2D.new()
 	_overlay.name = "Overlay"
 	add_child(_overlay)
@@ -146,7 +181,9 @@ func _ready() -> void:
 
 
 ## Forgets everything drawn before (new level, maybe a new size) and draws `state` without sliding.
-func rebuild(state: SimState) -> void:
+## `look`: the level JSON "look" block (room 3 decorations), {} for none.
+func rebuild(state: SimState, look: Dictionary = {}) -> void:
+	_look_data = look
 	end_rotation()
 	_hurt_until = 0.0
 	_end_death()
@@ -159,13 +196,21 @@ func rebuild(state: SimState) -> void:
 		fx.queue_free()
 	for fx in _overlay.get_children():
 		fx.queue_free()
+	for fx in _floor_sprites.get_children():
+		fx.queue_free()
 	_gate_hint = null
 	_set_art(ThemeArt.for_theme(state.theme))
 	if _scene_background == Color.TRANSPARENT:
 		_scene_background = _background.color
 	_background.color = ThemeArt.BACKGROUNDS.get(state.theme, _scene_background)
+	if look.has("background"):
+		_background.color = Color(str(look["background"]))
 	_build_plates(state)
 	_build_checkpoints(state)
+	_build_sun_plates(state)
+	_build_exit_sprites(state)
+	_spikes.setup(_art, state)
+	_companions.setup(_art, state)
 	_water.setup(_art, state)
 	_friend.setup(_art)
 	_terrain.clear()
@@ -177,6 +222,7 @@ func rebuild(state: SimState) -> void:
 	_background.size = _level_size
 	_fill_ground(Rect2i(0, 0, state.width, state.height))
 	_build_facade(state)
+	_build_look(state)
 	_debug_grid.level_cells = Vector2i(state.width, state.height)
 	_hero.play(&"idle")
 	draw(state, 0.0)
@@ -190,6 +236,10 @@ func draw(state: SimState, alpha: float) -> void:
 		_sync_floors(state)
 	_sync_gate(state)
 	_sync_checkpoints(state)
+	_sync_sun_plates(state)
+	_sync_exit_sprites(state)
+	_spikes.sync(state)
+	_companions.sync(state)
 	_sync_objects(state, alpha)
 	_water.sync(state)
 	_friend.sync(state, alpha)
@@ -871,7 +921,7 @@ static func _looks_like_wall(state: SimState, cell: Vector2i) -> bool:
 	if not state.in_bounds(cell):
 		return false
 	var terrain := state.get_terrain(cell)
-	return terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.SECRET \
+	return terrain == SimTypes.Terrain.WALL or terrain == SimTypes.Terrain.SECRET or terrain == SimTypes.Terrain.SUN_DOOR \
 		or terrain == SimTypes.Terrain.CRACK or terrain == SimTypes.Terrain.DOOR or state.is_hidden(cell)
 
 
@@ -885,7 +935,12 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 		else:
 			_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
 		return
+	if _decor_cells.has(cell):
+		_terrain.erase_cell(cell)  # an altar or a statue stands here (drawn by the look)
+		return
 	match state.get_terrain(cell):
+		SimTypes.Terrain.SUN_DOOR:
+			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_SUN_DOOR, 0))
 		SimTypes.Terrain.CRACK:
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(ThemeArt.COL_CRACK, 0))
 		SimTypes.Terrain.DOOR:
@@ -907,8 +962,7 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 			elif not _looks_like_wall(state, above):
 				_terrain.set_cell(cell, ThemeArt.SRC_TALL, Vector2i(ThemeArt.top_variant(cell.x, cell.y), 0))
 			else:
-				var wall := ThemeArt.COL_WALL + ThemeArt.variant(cell.x, cell.y, ThemeArt.WALL_VARIANTS)
-				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(wall, 0))
+				_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(_wall_column(state, cell), 0))
 		SimTypes.Terrain.DIRT:
 			var bush := ThemeArt.COL_BUSH + ThemeArt.variant(cell.x, cell.y, ThemeArt.BUSH_VARIANTS)
 			_terrain.set_cell(cell, ThemeArt.SRC_SQUARE, Vector2i(bush, 0))
@@ -927,6 +981,23 @@ func _draw_terrain_cell(state: SimState, cell: Vector2i) -> void:
 			_terrain.erase_cell(cell)
 
 
+## Wall picture of a cell: one of the plain ones; in the tomb about 10 % hieroglyph walls and, deep
+## inside a wall mass (walls all round), about 6 % painted ones (README_LEVEL3 section 6).
+func _wall_column(state: SimState, cell: Vector2i) -> int:
+	var plain := ThemeArt.COL_WALL + ThemeArt.variant(cell.x, cell.y, ThemeArt.WALL_VARIANTS)
+	if not _art.has_wall_extras:
+		return plain
+	var roll := posmod(cell.x * 37 + cell.y * 101 + cell.x * cell.y * 13, 100)
+	if roll < 10:
+		return ThemeArt.COL_WALL_GLYPH
+	if roll < 16:
+		for d in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]:
+			if not _looks_like_wall(state, cell + d):
+				return plain
+		return ThemeArt.COL_WALL_PAINT + roll % ThemeArt.PAINT_VARIANTS
+	return plain
+
+
 func _sync_floors(state: SimState) -> void:
 	var full := _drawn_floors.size() != state.floors.size() or _drawn_exit_open != state.exit_open
 	if not full and _drawn_floors == state.floors:
@@ -943,7 +1014,7 @@ func _sync_floors(state: SimState) -> void:
 				SimTypes.Floor.ROT_CCW:
 					_floors.set_cell(cell, SOURCE_ID, Vector2i(PlaceholderArt.FloorTile.ROT_CCW, 0))
 				SimTypes.Floor.EXIT:
-					if _gate != null and cell.y == 0:
+					if _exit_sprites.has(cell) or (_gate != null and cell.y == 0):
 						_floors.erase_cell(cell)  # the temple gate above shows this exit
 					else:
 						var tile := PlaceholderArt.FloorTile.EXIT_OPEN if state.exit_open else PlaceholderArt.FloorTile.EXIT_CLOSED
@@ -984,9 +1055,12 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 			sprite.texture = _art.icicle_frames[int(t / ICICLE_SHAKE_SWAP) % 2 if shaking else 0]
 			if shaking:
 				top_left.x += sin(t * 70.0) * 1.5
-		elif obj.kind == SimTypes.Kind.SNAKE:
-			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, Consts.SNAKE_STEP_TICKS)
-			sprite.texture = _art.snake_frame(t, seed_offset)
+		elif obj.kind == SimTypes.Kind.SNAKE or obj.kind == SimTypes.Kind.SCORPION:
+			top_left = slide_position(obj.cell, obj.dir, obj.progress, alpha, SnakeRules.step_ticks(obj.kind))
+			if obj.kind == SimTypes.Kind.SCORPION:
+				sprite.texture = _art.scorpion_frames[int(t * ThemeArt.SNAKE_FPS + seed_offset * 2.0) % _art.scorpion_frames.size()]
+			else:
+				sprite.texture = _art.snake_frame(t, seed_offset)
 			sprite.flip_h = obj.dir.x < 0  # the art faces right
 			top_left += snake_offset(-1 if obj.dir.x < 0 else 1)
 			var lunge := snake_strike_pose(int(obj.data.get("strike", 0)), int(obj.data.get("rest", 0)), alpha)
@@ -1010,7 +1084,7 @@ func _sync_objects(state: SimState, alpha: float) -> void:
 		if obj.wobble > 0:
 			# Shake sideways once per tick so the player sees the roll coming.
 			top_left.x += sin((obj.wobble - alpha) * PI) * WOBBLE_PX
-		sprite.position = top_left + (Vector2.ONE * Consts.TILE * 0.5 if obj.kind == SimTypes.Kind.SNAKE else sprite_half_size(sprite))
+		sprite.position = top_left + (Vector2.ONE * Consts.TILE * 0.5 if SnakeRules.is_patroller(obj.kind) else sprite_half_size(sprite))
 		sprite.visible = not state.is_hidden(obj.cell)
 
 
@@ -1118,6 +1192,13 @@ func _make_object_sprite(obj: SimObject) -> Sprite2D:
 		SimTypes.Kind.BAT:
 			sprite.texture = _art.bat_frames[0]
 			scale = float(Consts.TILE) / sprite.texture.get_width()
+		SimTypes.Kind.CACTUS, SimTypes.Kind.SCORPION:
+			var frames := _art.cactus_frames if obj.kind == SimTypes.Kind.CACTUS else _art.scorpion_frames
+			if frames.is_empty():
+				sprite.texture = PlaceholderArt.object_texture(SimTypes.Kind.SNAKE)
+			else:
+				sprite.texture = frames[obj.id % frames.size()]
+				scale = float(Consts.TILE) / sprite.texture.get_width()
 		_:
 			sprite.texture = PlaceholderArt.object_texture(obj.kind)
 	sprite.scale = Vector2.ONE * scale
@@ -1357,6 +1438,11 @@ func _build_facade(state: SimState) -> void:
 	for x in state.width:
 		if state.get_floor(Vector2i(x, 0)) == SimTypes.Floor.EXIT:
 			exits.append(x)
+	if exits.is_empty() and not _exit_sprites.is_empty():
+		# the exit is inside the level (room 3's altar gate): the facade's gate stands over its columns
+		for cell: Vector2i in _exit_sprites:
+			exits.append(cell.x)
+		exits.sort()
 	if not _art.has_facade() or exits.is_empty():
 		return
 	var height := _art.temple_wall.get_height()
@@ -1404,3 +1490,188 @@ static func _make_tile_set(texture: Texture2D, count: int) -> TileSet:
 		source.create_tile(Vector2i(i, 0))
 	tile_set.add_source(source, SOURCE_ID)
 	return tile_set
+
+
+# ---- room 3: sun plates, the altar gate, the tomb look, crush effects ----
+
+func _build_sun_plates(state: SimState) -> void:
+	_sun_plate_sprites.clear()   # in _floor_sprites, which rebuild() empties
+	if _art.sun_plate_frames.size() < 2:
+		return
+	for cell in state.sun_plates:
+		var sprite := Sprite2D.new()
+		sprite.texture = _art.sun_plate_frames[0]
+		sprite.scale = Vector2.ONE * float(Consts.TILE) / sprite.texture.get_width()
+		sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+		_floor_sprites.add_child(sprite)
+		_sun_plate_sprites[cell] = sprite
+
+
+func _sync_sun_plates(state: SimState) -> void:
+	for cell: Vector2i in _sun_plate_sprites:
+		_sun_plate_sprites[cell].texture = _art.sun_plate_frames[1 if state.plates_pressed.has(cell) else 0]
+
+
+## "pressed" / "up" on the sun plate at cell ("" without one), for tests.
+func sun_plate_frame_name(cell: Vector2i) -> String:
+	if not _sun_plate_sprites.has(cell):
+		return ""
+	return "pressed" if _sun_plate_sprites[cell].texture == _art.sun_plate_frames[1] else "up"
+
+
+## Exit cells below row 0 get the theme's gate picture (room 3: the altar gate) while closed.
+func _build_exit_sprites(state: SimState) -> void:
+	_exit_sprites.clear()   # in _floor_sprites, which rebuild() empties
+	if _art.exit_closed == null:
+		return
+	for i in state.floors.size():
+		var cell := state.cell_at(i)
+		if state.floors[i] != SimTypes.Floor.EXIT or cell.y == 0:
+			continue
+		var sprite := Sprite2D.new()
+		sprite.texture = _art.exit_closed
+		sprite.scale = Vector2.ONE * float(Consts.TILE) / sprite.texture.get_width()
+		sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+		_floor_sprites.add_child(sprite)
+		_exit_sprites[cell] = sprite
+	_exit_sprites_open = state.exit_open
+	for sprite: Sprite2D in _exit_sprites.values():
+		sprite.visible = not state.exit_open
+
+
+## The gate sinks away when the exit opens during play (undo shows it again at once).
+func _sync_exit_sprites(state: SimState) -> void:
+	if _exit_sprites.is_empty() or _exit_sprites_open == state.exit_open:
+		return
+	_exit_sprites_open = state.exit_open
+	for sprite: Sprite2D in _exit_sprites.values():
+		if not state.exit_open:
+			sprite.visible = true
+			sprite.modulate = Color.WHITE
+			continue
+		sprite.modulate = GATE_FLASH
+		var tween := sprite.create_tween()
+		tween.tween_property(sprite, "modulate", Color(1, 1, 1, 0), GATE_FLASH_TIME * 1.5)
+		tween.tween_callback(func() -> void: sprite.visible = false)
+		_dust(sprite.position + Vector2(0, Consts.TILE * 0.4), 18)
+
+
+## Whether the exit gate picture at `cell` shows (tests).
+func exit_gate_shown(cell: Vector2i) -> bool:
+	return _exit_sprites.has(cell) and _exit_sprites[cell].visible
+
+
+## The level JSON "look" (README_LEVEL3 section 6): decorations over cells (they replace the wall
+## picture there), the side caves darkened, soft sunbeams, the gold pyramid outline.
+func _build_look(state: SimState) -> void:
+	for layer: Node2D in [_look, _beams]:
+		for child in layer.get_children():
+			layer.remove_child(child)
+			child.queue_free()
+	var had_decor := not _decor_cells.is_empty()
+	_decor_cells.clear()
+	var t := float(Consts.TILE)
+	for entry: Variant in _look_data.get("decor", []):
+		if not (entry is Dictionary):
+			continue
+		var tex := _art.decor_texture(str(entry.get("art", "")))
+		var origin := Vector2i(int(entry.get("x", 0)), int(entry.get("y", 0)))
+		var size := Vector2i(int(entry.get("w", 1)), int(entry.get("h", 1)))
+		for dy in size.y:
+			for dx in size.x:
+				_decor_cells[origin + Vector2i(dx, dy)] = true
+		if tex == null:
+			continue
+		var sprite := Sprite2D.new()
+		sprite.texture = tex
+		sprite.centered = false
+		sprite.flip_h = bool(entry.get("flip", false))
+		sprite.position = Vector2(origin) * t
+		sprite.scale = Vector2(size) * t / tex.get_size()
+		_look.add_child(sprite)
+	if had_decor or not _decor_cells.is_empty():
+		_drawn_terrain = PackedByteArray()  # redraw: decor cells show the floor
+	var outline: Array = _look_data.get("outline", [])
+	var points := PackedVector2Array()
+	for p: Variant in outline:
+		if p is Array and (p as Array).size() == 2:
+			points.append(Vector2(float(p[0]), float(p[1])) * t)
+	if _look_data.has("cave_tint") and points.size() >= 2:
+		# everything above the pyramid's stepped edge is the darker side caves
+		var cave := Polygon2D.new()
+		var poly := points.duplicate()
+		poly.append(Vector2(points[-1].x, 0))
+		poly.append(Vector2(points[0].x, 0))
+		cave.polygon = poly
+		cave.color = Color(str(_look_data["cave_tint"]))
+		var mul := CanvasItemMaterial.new()
+		mul.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
+		cave.material = mul
+		_look.add_child(cave)
+	for entry: Variant in _look_data.get("sunbeams", []):
+		if entry is Dictionary:
+			var beam := Sprite2D.new()
+			beam.texture = _sunbeam_texture()
+			var rect := Rect2(float(entry.get("x", 0)), float(entry.get("y", 0)), float(entry.get("w", 1)), float(entry.get("h", 1)))
+			beam.position = rect.get_center() * t
+			beam.scale = rect.size * t / Vector2(beam.texture.get_size()) * 1.3
+			beam.modulate = SUNBEAM_COLOR
+			_beams.add_child(beam)
+	if points.size() >= 2:
+		var scale := t / ThemeArt.SOURCE   # the guide's widths are for 96 px tiles
+		for spec: Array in [[OUTLINE_DARK, 18.0], [OUTLINE_GOLD, 10.0]]:
+			var line := Line2D.new()
+			line.points = points
+			line.width = float(spec[1]) * scale
+			line.default_color = spec[0]
+			line.joint_mode = Line2D.LINE_JOINT_SHARP
+			_look.add_child(line)
+
+
+const SUNBEAM_COLOR := Color(1.0, 0.93, 0.67, 0.27)
+const OUTLINE_GOLD := Color("#ECBE5A")
+const OUTLINE_DARK := Color("#3C220A")
+
+
+static func _sunbeam_texture() -> Texture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.add_point(0.55, Color(1, 1, 1, 0.7))
+	g.set_color(g.get_point_count() - 1, Color(1, 1, 1, 0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	return tex
+
+
+## Number of children the look drew (tests): decorations, cave tint, beams, outline lines.
+func look_node_count() -> int:
+	return _look.get_child_count() + _beams.get_child_count()
+
+
+func companions() -> CompanionView:
+	return _companions
+
+
+## A cactus or scorpion a boulder fell on: its picture squashes flat and fades in a puff of sand.
+func show_crushed(cell: Vector2i, kind: SimTypes.Kind) -> void:
+	var frames := _art.cactus_frames if kind == SimTypes.Kind.CACTUS else _art.scorpion_frames
+	var at := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	_dust(at + Vector2(0, Consts.TILE * 0.3), 18)
+	if frames.is_empty():
+		return
+	var sprite := Sprite2D.new()
+	sprite.texture = frames[0]
+	sprite.scale = Vector2.ONE * float(Consts.TILE) / sprite.texture.get_width()
+	sprite.position = at
+	_effects.add_child(sprite)
+	var squash := Vector2(sprite.scale.x * 1.3, sprite.scale.y * 0.2)
+	var tween := sprite.create_tween().set_parallel()
+	tween.tween_property(sprite, "scale", squash, 0.15).set_ease(Tween.EASE_OUT)
+	tween.tween_property(sprite, "position:y", at.y + Consts.TILE * 0.4, 0.15)
+	tween.tween_property(sprite, "modulate:a", 0.0, 0.5).set_delay(0.4)
+	tween.chain().tween_callback(sprite.queue_free)
