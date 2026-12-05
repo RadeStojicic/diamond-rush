@@ -2,8 +2,10 @@ extends Control
 ## Title screen and main menu (one scene, menu_mockup_v2.png). Owner: Developer B.
 ##   Title: background, logo, tagline, "PRESS ANY KEY" blinking.
 ##   Any key -> main menu: dark overlay, the buttons slide up and fade in.
-## Settings and the NEW GAME confirmation open on top of it; main_flow.gd
+## Settings, the NEW GAME confirmation and the login open on top of it; main_flow.gd
 ## reacts to the signals (NEW GAME, CONTINUE, SHOP, QUIT).
+## CONTINUE is the first button (disabled without a saved game). LOG IN / LOG OUT: a guest can
+## play everything, an account is needed to buy skins. The banner top left shows who is playing.
 ##
 ## Until the clean background (title_bg.png) arrives, title_placeholder_full.png is used: logo,
 ## tagline and both heroes are baked into it, so the animated layers are not drawn.
@@ -15,9 +17,11 @@ signal quit_pressed
 
 const STAGE := Vector2(1280, 720)
 const MENU_X := 640.0
-const MENU_FIRST_Y := 333.0   # centre of the first button (menu centred under the tagline)
-const MENU_STEP := 66.0
+const MENU_FIRST_Y := 318.0   # centre of the first button (menu centred under the tagline)
+const MENU_STEP := 62.0
 const PRESS_Y := 660.0
+const BANNER_POS := Vector2(18, 16)
+const BANNER_SIZE := Vector2(250, 74)
 const TAGLINE_Y := 210.0
 const TAGLINE_COLOR := Color("#B8F0F0")
 const LOGO_CENTER := Vector2(640, 120)
@@ -34,7 +38,7 @@ const CRACK: PackedVector2Array = [
 enum Mode { PRESS, MENU }
 
 var mode := Mode.PRESS
-## Buttons by id (new_game, continue, shop, settings, quit). The credits play after the ending.
+## Buttons by id (continue, new_game, shop, login, settings, quit). The credits play after the ending.
 var buttons: Dictionary = {}
 
 var _stage: Control
@@ -56,6 +60,9 @@ var _logo: TextureRect
 var _logo_ghost: TextureRect
 var _glitch_wait := 5.0
 var _glitch_left := 0.0
+var _banner: Control
+var _banner_name: Label
+var _banner_caption: Label
 
 
 func _ready() -> void:
@@ -119,9 +126,10 @@ func _build() -> void:
 	_menu.visible = false
 	add_child(_menu)
 	var actions := {
-		"new_game": _on_new_game,
 		"continue": continue_pressed.emit,
+		"new_game": _on_new_game,
 		"shop": shop_pressed.emit,
+		"login": _on_login,
 		"settings": open_settings,
 		"quit": quit_pressed.emit,
 	}
@@ -131,6 +139,8 @@ func _build() -> void:
 		_menu.add_child(b)
 		buttons[id] = b
 	buttons["quit"].visible = not OS.has_feature("web")
+	_build_banner()
+	SaveData.account_changed.connect(_update_texts)
 	_update_texts()
 
 
@@ -197,9 +207,35 @@ func _place_logo(offset_x: float) -> void:
 func _update_texts() -> void:
 	_press.text = Texts.t("menu_press_any_key")
 	var ids := { "new_game": "menu_new_game", "continue": "menu_continue", "shop": "menu_shop",
+		"login": "menu_logout" if SaveData.is_logged_in() else "menu_login",
 		"settings": "menu_settings", "quit": "menu_quit" }
 	for id: String in ids:
 		buttons[id].text = Texts.t(ids[id])
+	_banner_caption.text = Texts.t("account_playing_as")
+	_banner_name.text = SaveData.username if SaveData.is_logged_in() else Texts.t("account_guest")
+	_banner_name.add_theme_color_override(&"font_color", UiKit.MENU_FOCUS if SaveData.is_logged_in() else UiKit.MENU_TEXT)
+
+
+## Top left of the menu: "PLAYING AS" and the username, or GUEST.
+func _build_banner() -> void:
+	_banner = UiKit.menu_panel(BANNER_SIZE)
+	_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_banner.position = BANNER_POS
+	_banner.size = BANNER_SIZE
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_banner)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override(&"separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.add_child(box)
+	_banner_caption = UiKit.menu_label("", 12, UiKit.MENU_TEXT_DISABLED)
+	box.add_child(_banner_caption)
+	_banner_name = UiKit.menu_label("", 20)
+	_banner_name.clip_text = true
+	_banner_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(_banner_name)
 
 
 # ---------------------------------------------------------------- title <-> menu
@@ -226,6 +262,8 @@ func open_menu() -> void:
 		_menu_tween.kill()
 	_menu_tween = create_tween().set_parallel(true)
 	_menu_tween.tween_property(_dim, "modulate:a", 1.0, 0.3)
+	_banner.modulate.a = 0.0
+	_menu_tween.tween_property(_banner, "modulate:a", 1.0, 0.3)
 	for i in shown.size():
 		var b: Button = shown[i]
 		var end_y := b.position.y
@@ -257,6 +295,8 @@ func focus() -> void:
 		return
 	if is_instance_valid(_last_focus) and _last_focus.visible and not (_last_focus as Button).disabled:
 		_last_focus.grab_focus.call_deferred()
+	elif not (buttons["continue"] as Button).disabled:
+		buttons["continue"].grab_focus.call_deferred()
 	else:
 		buttons["new_game"].grab_focus.call_deferred()
 
@@ -272,6 +312,24 @@ func _on_new_game() -> void:
 			new_game_pressed.emit()
 		else:
 			focus())
+	_open_popup(dialog)
+
+
+## LOG IN opens the login panel; LOG OUT asks first.
+func _on_login() -> void:
+	if not SaveData.is_logged_in():
+		var panel := LoginPanel.new()
+		panel.closed.connect(func(_ok: bool) -> void:
+			_popup = null
+			focus())
+		_open_popup(panel)
+		return
+	var dialog := ConfirmDialog.create(Texts.t("logout_confirm", { "name": SaveData.username }))
+	dialog.answered.connect(func(yes: bool) -> void:
+		_popup = null
+		if yes:
+			SaveData.logout()
+		focus())
 	_open_popup(dialog)
 
 

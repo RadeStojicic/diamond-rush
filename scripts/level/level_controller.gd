@@ -83,6 +83,8 @@ const INTRO_HOLD := 0.6
 const INTRO_TIME := 2.5
 ## Input locked while a chest opens and its reward flies to the HUD (guide section 5).
 const CHEST_LOCK_TIME := 1.5
+## Screen x (part of the width) of the three HUD hearts (hud.gd HEART_POS, bar scaled 0.75 round the middle).
+const HEART_HUD_PARTS: Array[float] = [0.254, 0.293, 0.334]
 const GATE_HINT_TIME := 2.0
 ## Water escape: camera rumble (screen px) normally, 2 rows from the water, 1 row from it.
 const RUMBLE_PX: Array[float] = [3.0, 6.0, 9.0]
@@ -977,6 +979,10 @@ func _update_escape_rumble() -> void:
 
 
 ## Level point where the HUD shows its counters (reward fly-to target): near the top-left of the view.
+func _emit_lives() -> void:
+	lives_changed.emit(lives)
+
+
 func _hud_point(x_part: float) -> Vector2:
 	var view := _camera.visible_rect()
 	return view.position + Vector2(view.size.x * x_part, view.size.y * 0.072)
@@ -1114,6 +1120,13 @@ func _emit(events: Array[Dictionary]) -> void:
 					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.456))  # the fragment icon in the HUD bar
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				chest_opened.emit(e["cell"], e["kind"], e["diamonds"])
+			"heart_found":
+				# a heart chest: the hero lifts a heart, it flies to the next empty heart in the HUD
+				var slot := clampi(lives, 0, HEART_HUD_PARTS.size() - 1)
+				_world.show_heart_reward(e["cell"], _hud_point(HEART_HUD_PARTS[slot]))
+				lives = mini(lives + 1, SimTypes.LIVES)
+				# the HUD shows it when it lands
+				get_tree().create_timer(_world.chest_reward_time(), false).timeout.connect(_emit_lives)
 			"secret_found":
 				_world.show_secret_reveal(e["cells"])
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)

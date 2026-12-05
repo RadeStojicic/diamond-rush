@@ -122,7 +122,7 @@ func test_room1_full_playthrough() -> void:
 	_go(Vector2i(17, 1), avoid)
 	_go(Vector2i(17, 0), avoid)
 	assert_eq(_error, "", "playthrough failed:\n        " + "\n        ".join(_log))
-	assert_eq(_chests, 2, "hidden chest + main chest")
+	assert_eq(_chests, 3, "hidden chest + main chest + heart chest")
 	assert_true(_s.has_key, "key diamond")
 	assert_eq(_s.water_row, _s.water_zone.position.y, "the zone stays flooded")
 	assert_eq(_s.diamonds_collected, 18, "all 18, as the gate needs")

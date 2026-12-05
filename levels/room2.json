@@ -4,6 +4,9 @@
   "messages": [
     { "x": 15, "y": 1, "id": "r2_msg_saved", "style": "paper" }
   ],
+  "heart_chests": [
+    { "x": 29, "y": 16 }
+  ],
   "checkpoints": [
     { "x": 12, "y": 22 },
     { "x": 26, "y": 14 }

@@ -360,6 +360,11 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 		if not checkpoint_error.is_empty():
 			return checkpoint_error
 
+	if data.has("heart_chests"):
+		var heart_error := _read_heart_chests(state, data["heart_chests"], source + ": heart_chests")
+		if not heart_error.is_empty():
+			return heart_error
+
 	if data.has("escape"):
 		var escape_error := _read_ice_escape(state, data["escape"], source + ": escape")
 		if not escape_error.is_empty():
@@ -399,6 +404,27 @@ static func _read_checkpoints(state: SimState, list: Variant, where: String) -> 
 		if state.checkpoints.has(cell):
 			return "%s[%d]: %s twice" % [where, i, cell]
 		state.checkpoints.append(cell)
+	return ""
+
+
+## "heart_chests": [{ "x", "y" }, ...]: a gold chest with a heart instead of fragments (it gives a
+## life back, HeroRules.open_chest). Each on open floor, not on a checkpoint; not in the fragment total.
+static func _read_heart_chests(state: SimState, list: Variant, where: String) -> String:
+	if not (list is Array):
+		return "%s: must be a list" % where
+	for i in (list as Array).size():
+		if not (list[i] is Dictionary):
+			return "%s[%d]: must be { x, y }" % [where, i]
+		var cell_or_error: Variant = _read_cell(list[i], "%s[%d]" % [where, i])
+		if cell_or_error is String:
+			return cell_or_error
+		var cell: Vector2i = cell_or_error
+		if not state.in_bounds(cell):
+			return "%s[%d]: %s is outside the level" % [where, i, cell]
+		if state.get_terrain(cell) != SimTypes.Terrain.NONE or state.get_floor(cell) != SimTypes.Floor.NONE \
+				or state.object_at(cell) != null or state.checkpoints.has(cell):
+			return "%s[%d]: %s is not open floor" % [where, i, cell]
+		state.add_object(SimTypes.Kind.CHEST_GOLD, cell).data["heart"] = true
 	return ""
 
 

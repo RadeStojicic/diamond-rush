@@ -43,6 +43,9 @@ const ICE_BREAK_SHARD_SIZE := 1.4
 const ICICLE_SHAKE_SWAP := 0.06
 ## The blue main chest gets a faint blue tint so it stands out from the fragment chests.
 const MAIN_CHEST_TINT := Color(0.88, 0.95, 1.15)
+## Heart chests (a life inside) are reddish; the heart they give is the HUD heart.
+const HEART_CHEST_TINT := Color(1.25, 0.72, 0.75)
+const HUD_HEART := "res://assets/ui/hud/heart_1.png"
 ## Hero tint when the water is in the row right under him (README_WATER warning).
 const WATER_WARN_TINT := Color(0.8, 0.9, 1.1)
 ## Reward sequence (guide section 5): rise, then fly to the HUD.
@@ -482,6 +485,15 @@ func show_fragment_burst(cell: Vector2i, count: int, hud: Vector2) -> void:
 		var tex := _art.fragment_frame(i * 3, 0.0, 0.0)
 		textures.append(tex if tex != null else _art.diamond_frames[0])
 	show_chest_reward(cell, textures, ThemeArt.ART_SCALE * LIFT_ITEM_SCALE * 0.9, Color(0.85, 0.6, 1.0), hud)
+
+
+## A heart out of a heart chest: lifted like the other rewards, then it flies to the HUD heart at `hud`.
+func show_heart_reward(cell: Vector2i, hud: Vector2) -> void:
+	if _art == null:
+		return
+	var tex: Texture2D = load(HUD_HEART) if ResourceLoader.exists(HUD_HEART) else _art.heart
+	var tex_scale := Consts.TILE * 0.75 / tex.get_width()
+	show_chest_reward(cell, [tex], tex_scale, Color(1.0, 0.45, 0.5), hud)
 
 
 ## Seconds a chest reward keeps the hero busy (lift, hold, flight); the controller locks input.
@@ -1125,7 +1137,27 @@ func _set_chest_texture(sprite: Sprite2D, obj: SimObject) -> void:
 		frame = 1 if now - float(sprite.get_meta(&"opened_at")) < CHEST_OPENING_TIME else 2
 	sprite.texture = _art.chest_frames[frame]
 	sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
-	sprite.modulate = MAIN_CHEST_TINT if obj.kind == SimTypes.Kind.CHEST_BLUE else Color.WHITE
+	sprite.modulate = MAIN_CHEST_TINT if obj.kind == SimTypes.Kind.CHEST_BLUE \
+		else HEART_CHEST_TINT if HeroRules.is_heart_chest(obj) else Color.WHITE
+	if HeroRules.is_heart_chest(obj):
+		_heart_badge(sprite, not open, now)
+
+
+## The small heart on a closed heart chest's front, beating gently (gone once it is open).
+func _heart_badge(sprite: Sprite2D, show: bool, now: float) -> void:
+	var badge := sprite.get_node_or_null(^"Heart") as Sprite2D
+	if badge == null:
+		if not show:
+			return
+		badge = Sprite2D.new()
+		badge.name = "Heart"
+		badge.texture = load(HUD_HEART) if ResourceLoader.exists(HUD_HEART) else _art.heart
+		badge.position = Vector2(0, 12)   # on the lock, in the 96 px chest picture
+		sprite.add_child(badge)
+	badge.visible = show
+	var size := Consts.TILE * 0.42 / badge.texture.get_width() / sprite.scale.x
+	badge.scale = Vector2.ONE * size * (1.0 + 0.08 * sin(now * 5.0))
+	badge.modulate = Color(1.0 / HEART_CHEST_TINT.r, 1.0 / HEART_CHEST_TINT.g, 1.0 / HEART_CHEST_TINT.b)   # not tinted twice
 
 
 ## Object sprites are centred (boulders roll around their middle): position = the top-left
