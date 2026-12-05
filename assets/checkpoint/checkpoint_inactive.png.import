@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cbxg8ptonqxiv"
-path="res://.godot/imported/ice_wall_window.png-b4f0b56cdfd4ad9896ec440ddcc224bf.ctex"
+uid="uid://dlvx7l20hesyf"
+path="res://.godot/imported/checkpoint_inactive.png-17d960590e39ab24fbcbf792fccea76d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/tiles/ice/ice_wall_window.png"
-dest_files=["res://.godot/imported/ice_wall_window.png-b4f0b56cdfd4ad9896ec440ddcc224bf.ctex"]
+source_file="res://assets/checkpoint/checkpoint_inactive.png"
+dest_files=["res://.godot/imported/checkpoint_inactive.png-17d960590e39ab24fbcbf792fccea76d.ctex"]
 
 [params]
 

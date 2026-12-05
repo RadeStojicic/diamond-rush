@@ -82,7 +82,7 @@ func test_plate_outside_turns_its_room() -> void:
 	assert_true(not _types(again).has("rotation_ready"), "standing on it does not turn it again")
 
 
-func test_water_rises_and_drowns_the_hero() -> void:
+func test_rising_water_costs_a_heart_and_the_hero_keeps_moving() -> void:
 	var s := _state("#####\n#---#\n#---#\n#P--#\n#####", "{\"water\": {\"x\": 1, \"y\": 1, \"w\": 3, \"h\": 3, \"ticks\": 2}}")
 	assert_eq(s.water_row, 4, "dry")
 	_run(s, 10)
@@ -91,9 +91,24 @@ func test_water_rises_and_drowns_the_hero() -> void:
 	var before := s.duplicate_deep()
 	var events := _run(s, 3)
 	assert_eq(s.water_row, 3, "one row per water_ticks")
-	assert_true(s.hero_dead and s.death_cause == "water", "drowned at row 3")
+	assert_true(events.has({ "type": "hero_bitten", "cell": Vector2i(1, 3), "cause": "water" }), "in the water: one heart")
+	assert_true(not s.hero_dead, "not a death")
 	assert_true(_types(events).has("water_rose"), "water_rose")
 	assert_eq(before.water_row, 4, "snapshots keep their water level")
+	var moved := false
+	for e in _run(s, Consts.STEP_TICKS + 1, SimInput.new(Vector2i.RIGHT)):
+		moved = moved or e["type"] == "hero_moved"
+	assert_true(moved, "he can still walk in the water")
+
+
+func test_staying_in_the_water_hurts_again_after_a_while() -> void:
+	var s := _state("#####\n#---#\n#---#\n#P--#\n#####", "{\"water\": {\"x\": 1, \"y\": 1, \"w\": 3, \"h\": 3, \"ticks\": 1}}")
+	s.water_running = true
+	var hits := 0
+	for e in _run(s, WaterRules.HURT_TICKS * 2 + 2):
+		if e["type"] == "hero_bitten":
+			hits += 1
+	assert_eq(hits, 3, "a hit at once, then one every HURT_TICKS")
 
 
 func test_water_stops_at_the_top_of_its_zone() -> void:

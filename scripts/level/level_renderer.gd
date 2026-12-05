@@ -59,6 +59,10 @@ const LIFT_GRIP_PX := 4.0
 ## Rotation plate art (assets/objects/rotation_plate): off, glow_1, glow_2, glow_3.
 const PLATE_DIR := "res://assets/objects/rotation_plate/"
 const PLATE_FILES: Array[String] = ["rotation_plate_off", "rotation_plate_glow_1", "rotation_plate_glow_2", "rotation_plate_glow_3"]
+## Checkpoint art (96 x 96): the current checkpoint shows the active picture, the others the inactive.
+const CHECKPOINT_INACTIVE := "res://assets/checkpoint/checkpoint_inactive.png"
+const CHECKPOINT_ACTIVE := "res://assets/checkpoint/checkpoint_active.png"
+const CHECKPOINT_PULSE_TIME := 0.6
 
 @onready var _background: ColorRect = $Background
 @onready var _facade: Node2D = $Facade
@@ -113,6 +117,8 @@ var _ghost: Sprite2D = null
 ## Plates outside their chamber (SimState.plates) drawn with the plate art: cell -> sprite.
 var _plate_frames: Array[Texture2D] = []
 var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
+var _checkpoint_sprites: Array[Sprite2D] = []
+var _checkpoint_textures: Array[Texture2D] = []  # [inactive, active]
 
 
 func _ready() -> void:
@@ -156,6 +162,7 @@ func rebuild(state: SimState) -> void:
 		_scene_background = _background.color
 	_background.color = ThemeArt.BACKGROUNDS.get(state.theme, _scene_background)
 	_build_plates(state)
+	_build_checkpoints(state)
 	_water.setup(_art, state)
 	_friend.setup(_art)
 	_terrain.clear()
@@ -179,6 +186,7 @@ func draw(state: SimState, alpha: float) -> void:
 		_sync_terrain(state)
 		_sync_floors(state)
 	_sync_gate(state)
+	_sync_checkpoints(state)
 	_sync_objects(state, alpha)
 	_water.sync(state)
 	_friend.sync(state, alpha)
@@ -327,6 +335,65 @@ func _build_plates(state: SimState) -> void:
 		sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 		_effects.add_child(sprite)
 		_plate_sprites[cell] = sprite
+
+
+## Checkpoint sprites on the floor (Effects layer, under objects and the hero).
+func _build_checkpoints(state: SimState) -> void:
+	_checkpoint_sprites.clear()   # the sprites live in _effects, which rebuild() empties
+	if _checkpoint_textures.is_empty():
+		for path in [CHECKPOINT_INACTIVE, CHECKPOINT_ACTIVE]:
+			if not ResourceLoader.exists(path):
+				_checkpoint_textures.clear()
+				break
+			_checkpoint_textures.append(load(path) as Texture2D)
+	for cell in state.checkpoints:
+		var sprite := Sprite2D.new()
+		if _checkpoint_textures.is_empty():
+			sprite.texture = PlaceholderArt.object_texture(SimTypes.Kind.DIAMOND)
+		else:
+			sprite.texture = _checkpoint_textures[0]
+		sprite.scale = Vector2.ONE * Consts.TILE / float(sprite.texture.get_width())
+		sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
+		_effects.add_child(sprite)
+		_checkpoint_sprites.append(sprite)
+
+
+func _sync_checkpoints(state: SimState) -> void:
+	if _checkpoint_textures.is_empty():
+		return
+	for i in _checkpoint_sprites.size():
+		_checkpoint_sprites[i].texture = _checkpoint_textures[1 if i == state.checkpoint else 0]
+
+
+## "active" / "inactive" on the checkpoint at cell ("" if there is none), for tests.
+func checkpoint_frame_name(cell: Vector2i) -> String:
+	if _last_state == null or _checkpoint_textures.is_empty():
+		return ""
+	var i := _last_state.checkpoints.find(cell)
+	if i < 0 or i >= _checkpoint_sprites.size():
+		return ""
+	return "active" if _checkpoint_sprites[i].texture == _checkpoint_textures[1] else "inactive"
+
+
+## One-off: the checkpoint the hero just reached lights up with a bright pulse.
+func show_checkpoint_reached(cell: Vector2i) -> void:
+	if _last_state == null:
+		return
+	var i := _last_state.checkpoints.find(cell)
+	if i < 0 or i >= _checkpoint_sprites.size():
+		return
+	var glow := Sprite2D.new()
+	glow.texture = _checkpoint_sprites[i].texture if _checkpoint_textures.is_empty() else _checkpoint_textures[1]
+	glow.scale = _checkpoint_sprites[i].scale
+	glow.position = _checkpoint_sprites[i].position
+	var additive := CanvasItemMaterial.new()
+	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.material = additive
+	_overlay.add_child(glow)
+	var tween := glow.create_tween().set_parallel()
+	tween.tween_property(glow, "scale", glow.scale * 1.6, CHECKPOINT_PULSE_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(glow, "modulate:a", 0.0, CHECKPOINT_PULSE_TIME).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(glow.queue_free)
 
 
 ## One-off: the cracked walls of a found secret passage crumble away (secret_found).

@@ -44,6 +44,8 @@ var water_ticks: int = 28
 var water_row: int = 0
 var water_timer: int = 0
 var water_running: bool = false
+## Ticks until the water can hurt the hero again (WaterRules.HURT_TICKS after each hit).
+var water_hurt: int = 0
 
 ## Friendly snake (room1.json "friend") and its script cells.
 var friend: SimFriend = SimFriend.new()
@@ -73,6 +75,10 @@ var thaw_state: int = 0
 ## Thin ice the hero has pushed into: cell -> ticks of breaking done (HeroRules.ICE_BREAK_TICKS breaks it).
 ## Kept when he lets go, so the crack stays and he can finish it later.
 var ice_damage: Dictionary = {}
+## Checkpoints of the room (level JSON "checkpoints"), and the index of the one the hero touched
+## last (-1 = none yet): losing the last heart starts him again there (CheckpointRules).
+var checkpoints: Array[Vector2i] = []
+var checkpoint: int = -1
 ## Rotation plates outside their chamber: plate cell -> chamber index.
 var plates: Dictionary[Vector2i, int] = {}
 ## The hero finished a step on the open exit (room_completed was emitted).
@@ -241,6 +247,7 @@ func duplicate_deep() -> SimState:
 	copy.water_row = water_row
 	copy.water_timer = water_timer
 	copy.water_running = water_running
+	copy.water_hurt = water_hurt
 	copy.friend = friend.duplicate_friend()
 	copy.friend_crack = friend_crack
 	copy.friend_door = friend_door
@@ -259,6 +266,8 @@ func duplicate_deep() -> SimState:
 	copy.frozen_cell = frozen_cell
 	copy.thaw_state = thaw_state
 	copy.ice_damage = ice_damage.duplicate()
+	copy.checkpoints = checkpoints  # never changes after loading: shared
+	copy.checkpoint = checkpoint
 	copy.exit_open = exit_open
 	copy.completed = completed
 	copy.hero_dead = hero_dead
