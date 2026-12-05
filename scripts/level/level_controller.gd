@@ -1147,8 +1147,9 @@ func _emit(events: Array[Dictionary]) -> void:
 				_death_timer = Consts.DEATH_FX_TIME
 				if e["cause"] == "spikes":
 					_camera.shake(9.0, 0.4)
-				# a boulder (falling on him or the 2 s hold running out) takes every heart: back to the start
-				lives = 0 if e["cause"] == "crushed" else lives - 1
+				# a boulder (falling on him or the 2 s hold running out) or a hole in the broken ice of
+				# room 2 (deep water) takes every heart: back to the checkpoint / start
+				lives = 0 if e["cause"] == "crushed" or e["cause"] == "fall" else lives - 1
 				lives_changed.emit(lives)
 				if e["cause"] == "water":
 					_world.show_splash(state.hero.cell)

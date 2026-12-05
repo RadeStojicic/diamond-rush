@@ -297,7 +297,7 @@ func test_the_ice_breaks_behind_the_running_hero() -> void:
 	assert_true(types.has("ice_hole_opened"), "holes behind him")
 	assert_eq(s.get_terrain(Vector2i(33, 10)), SimTypes.Terrain.ICE_HOLE, "the start is a hole now")
 	assert_true(not s.hero_dead, "faster than the front")
-	assert_true(not HeroRules.can_enter(s, Vector2i(33, 10)), "no way back")
+	assert_true(not HeroRules.can_enter(s, Vector2i(33, 10)), "no way back (walking into it is a fall)")
 	_hold(s, Vector2i.LEFT, 14 * Consts.STEP_TICKS + 2)
 	assert_eq(s.ice_escape, IceEscapeRules.DONE, "reached the last chamber: over")
 	var front := s.ice_front
@@ -312,6 +312,42 @@ func test_standing_still_on_the_path_falls_in() -> void:
 	assert_true(s.hero_dead, "the hole opened under him")
 	assert_eq(s.death_cause, "fall", "cause")
 	assert_true(types.has("hero_died"), "hero_died")
+
+
+func test_walking_into_a_hole_is_a_death_at_once() -> void:
+	var s := _armed_at_the_shaft()
+	_hold(s, Vector2i.UP, 3 * s.ice_ticks)
+	assert_true(not s.hero_dead, "ran ahead of the front")
+	while s.hero.progress > 0:
+		_ticks(s, 1)
+	var hole := s.hero.cell + Vector2i.DOWN
+	while s.get_terrain(hole) != SimTypes.Terrain.ICE_HOLE and not s.hero_dead:
+		_ticks(s, 1)
+	assert_true(not s.hero_dead, "the hole opened behind him")
+	var types := _hold(s, Vector2i.DOWN, 1)
+	assert_true(s.hero_dead, "one press into the hole")
+	assert_eq(s.death_cause, "fall", "cause")
+	assert_eq(s.hero.cell, hole, "drawn in the hole")
+	assert_true(types.has("hero_died"), "hero_died")
+
+
+func test_a_hole_takes_every_heart() -> void:
+	var level: LevelController = preload("res://scenes/level/level.tscn").instantiate()
+	level.use_builtin_dialog = false
+	Engine.get_main_loop().root.add_child(level)
+	level.load_room("room2")
+	level.skip_intro()
+	var start := level.state.hero.cell
+	level.state.set_terrain(start + Vector2i.RIGHT, SimTypes.Terrain.ICE_HOLE)
+	level.run_tick(SimInput.new(Vector2i.RIGHT, Vector2i.RIGHT))
+	assert_true(level.state.hero_dead, "fell in")
+	assert_eq(level.lives, 0, "all three hearts at once")
+	level._process(Consts.DEATH_FX_TIME + 0.01)
+	assert_true(not level.state.hero_dead, "alive again")
+	assert_eq(level.get_hero_cell(), start, "back at the start of the room")
+	assert_eq(level.lives, SimTypes.LIVES, "full hearts again")
+	level.get_parent().remove_child(level)
+	level.free()
 
 
 func test_frozen_old_hero_is_found_once() -> void:

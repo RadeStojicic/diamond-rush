@@ -7,7 +7,7 @@ extends RefCounted
 ##   (ice_escape_started), so he always has a head start.
 ## - A crack front runs along SimState.ice_path: every ice_ticks the next cell cracks
 ##   (THIN_ICE_CRACKED, ice_escape_cracked) and the cell cracked one beat before breaks into a
-##   hole (ice_hole_opened). Holes are permanent and block the hero.
+##   hole (ice_hole_opened). Holes are permanent; walking into one is a death ("fall", HeroRules).
 ## - The hole opening under the hero: he falls in, a real death ("fall"); the death rewind
 ##   rewinds the front too (it lives in SimState).
 ## - Reaching the last chamber (ice_chamber) ends it (ice_escape_finished); the front stops.
