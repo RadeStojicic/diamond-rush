@@ -15,6 +15,8 @@ extends RefCounted
 ##          the bushes on it (friend_cut).
 ## REVEAL   at the end of the path it bites the hidden wall (REVEAL_TICKS): the hidden chest
 ##          appears (hidden_chest_revealed). Then IDLE.
+## The trap is not needed for the chest: when the hero brings the following snake near the hidden
+## chest another way (SEEK_NEAR), it finds its way to the end of the guide path and bites it open.
 
 const C := preload("res://scripts/autoload/consts.gd")
 const CRACK_TICKS := 10   # 0.5 s
@@ -22,6 +24,10 @@ const DOOR_TICKS := 12    # 0.6 s
 const REVEAL_TICKS := 10  # 0.5 s
 ## The snake walks at most this many path cells ahead of the hero.
 const GUIDE_LEAD := 2
+## FOLLOW: the hero this close (cells, up + across) to the hidden chest sends the snake to it.
+const SEEK_NEAR := 3
+## The snake only goes for the chest when its way there is at most this long (cells).
+const SEEK_MAX := 24
 
 
 static func tick(state: SimState, events: Array[Dictionary]) -> void:
@@ -83,6 +89,12 @@ static func _follow(state: SimState, f: SimFriend, events: Array[Dictionary]) ->
 			f.trail.append(e["from"])
 	if f.progress > 0:
 		return
+	if not f.route.is_empty() or _hero_near_hidden_chest(state):
+		if f.route.is_empty():
+			f.route = route_to_chest(state, f.cell)
+		if not f.route.is_empty():
+			_seek(state, f, events)
+			return
 	var hero := state.hero
 	if hero.cell == state.friend_trigger and hero.progress == 0:
 		f.state = SimFriend.State.CRACK
@@ -119,6 +131,73 @@ static func _guide(state: SimState, f: SimFriend, events: Array[Dictionary]) -> 
 	if state.get_terrain(next) == SimTypes.Terrain.DIRT:
 		state.set_terrain(next, SimTypes.Terrain.NONE)
 		events.append({ "type": "friend_cut", "cell": next })
+
+
+## One step along the way to the hidden chest (cutting bushes like on the guide path); at its end
+## the snake bites the wall (REVEAL).
+static func _seek(state: SimState, f: SimFriend, events: Array[Dictionary]) -> void:
+	var next: Vector2i = f.route.pop_front()
+	if next != f.cell:
+		_step(f, next)
+		if state.get_terrain(next) == SimTypes.Terrain.DIRT:
+			state.set_terrain(next, SimTypes.Terrain.NONE)
+			events.append({ "type": "friend_cut", "cell": next })
+		if f.route.is_empty():
+			f.route.append(next)   # arrived: bite once this step is done
+		return
+	f.trail.clear()
+	f.state = SimFriend.State.REVEAL
+	f.timer = REVEAL_TICKS
+	if _touching(state.friend_reveal, f.cell):
+		f.dir = state.friend_reveal - f.cell
+	events.append({ "type": "friend_bite", "cell": state.friend_reveal })
+
+
+## The hidden chest is still hidden and the hero stands within SEEK_NEAR cells of it.
+static func _hero_near_hidden_chest(state: SimState) -> bool:
+	if state.friend_reveal.x < 0:
+		return false
+	var chest := state.object_at(state.friend_reveal)
+	if chest == null or not HeroRules.is_chest_hidden(chest):
+		return false
+	var d := state.hero.cell - state.friend_reveal
+	return absi(d.x) + absi(d.y) <= SEEK_NEAR
+
+
+## Shortest way (cells after `from`, ending on the cell the snake bites from) over open ground and
+## bushes, at most SEEK_MAX long; empty when there is none. The bite cell is the end of the guide path
+## (or any open cell next to the chest).
+static func route_to_chest(state: SimState, from: Vector2i) -> Array[Vector2i]:
+	var goals: Array[Vector2i] = []
+	if not state.friend_path.is_empty() and _touching(state.friend_path.back(), state.friend_reveal):
+		goals.append(state.friend_path.back())
+	else:
+		for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			goals.append(state.friend_reveal + d)
+	var came: Dictionary = { from: from }
+	var queue: Array[Vector2i] = [from]
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		if goals.has(cell):
+			var way: Array[Vector2i] = []
+			while cell != from:
+				way.push_front(cell)
+				cell = came[cell]
+			if way.is_empty():
+				way.append(from)   # already there: bite at once
+			return way if way.size() <= SEEK_MAX else ([] as Array[Vector2i])
+		for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			var next := cell + d
+			if came.has(next) or not state.in_bounds(next):
+				continue
+			var t := state.get_terrain(next)
+			if t != SimTypes.Terrain.NONE and t != SimTypes.Terrain.DIRT:
+				continue
+			came[next] = cell
+			queue.append(next)
+	return []
 
 
 static func _step(f: SimFriend, to: Vector2i) -> void:
