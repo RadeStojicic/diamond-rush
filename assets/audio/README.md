@@ -20,7 +20,8 @@ Turn on looping in Godot (select the file, Import tab, Loop, Reimport), or ask D
 
 | File | When |
 | --- | --- |
-| `click.ogg` | menu button |
+| `click.wav` | menu focus moves to another button (generated placeholder) |
+| `confirm.wav` | menu button pressed (generated placeholder) |
 | `step.ogg` | hero takes a step |
 | `cut.ogg` | hero cuts through vines |
 | `push.ogg` | boulder pushed |
@@ -36,3 +37,4 @@ Turn on looping in Godot (select the file, Import tab, Loop, Reimport), or ask D
 | `room_complete.ogg` | hero reaches the exit |
 | `purchase.ogg` | skin bought |
 | `type.ogg` | one letter of typed story text |
+| `message.wav` | message tablet slides up (generated placeholder, replace with the designer's sound) |

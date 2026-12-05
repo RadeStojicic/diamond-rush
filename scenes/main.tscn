@@ -11,6 +11,7 @@ script = ExtResource("1_main")
 
 [node name="Level" parent="." instance=ExtResource("2_level")]
 process_mode = 1
+use_builtin_dialog = false
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 5

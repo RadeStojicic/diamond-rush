@@ -29,10 +29,13 @@ func test_chests_count_towards_the_total() -> void:
 	assert_true(not s.exit_open, "exit starts closed")
 
 
-func test_walking_into_a_gold_chest_opens_it_once() -> void:
+func test_standing_on_a_gold_chest_opens_it_once() -> void:
 	var s := _state("#####\n#PG-#\n#####")
 	var chest := s.object_at(Vector2i(2, 1))
-	var events := _run(s, 20, SimInput.new(Vector2i.RIGHT))
+	var events := _run(s, 2, SimInput.new(Vector2i.RIGHT))
+	assert_eq(s.hero.cell, Vector2i(2, 1), "the hero walks onto the chest")
+	assert_true(not HeroRules.is_chest_open(chest), "still closed while he is walking onto it")
+	events.append_array(_run(s, 20))  # standing on it
 	var opened := _of_type(events, "chest_opened")
 	assert_eq(opened.size(), 1, "chest_opened once")
 	if opened.size() == 1:
@@ -40,8 +43,20 @@ func test_walking_into_a_gold_chest_opens_it_once() -> void:
 	assert_eq(_of_type(events, "diamond_collected").size(), SimTypes.GOLD_CHEST_DIAMONDS, "one diamond_collected per diamond")
 	assert_eq(s.diamonds_collected, SimTypes.GOLD_CHEST_DIAMONDS, "counted")
 	assert_true(HeroRules.is_chest_open(chest), "open")
-	assert_eq(s.hero.cell, Vector2i(1, 1), "the chest stays solid")
 	assert_true(s.exit_open, "last diamonds open the exit")
+	events.append_array(_run(s, 20, SimInput.new(Vector2i.RIGHT)))
+	assert_eq(s.hero.cell, Vector2i(3, 1), "he walks on over it")
+	assert_eq(s.object_at(Vector2i(2, 1)), chest, "the chest stays in its cell")
+	assert_eq(_of_type(events, "chest_opened").size(), 1, "opens only once")
+
+
+func test_boulder_rests_on_a_chest_the_hero_stands_on() -> void:
+	var s := _state("#####\n#-O-#\n#PG-#\n#####")
+	_run(s, 2, SimInput.new(Vector2i.RIGHT))
+	_run(s, Consts.HOLD_TICKS + 20)
+	assert_eq(s.hero.cell, Vector2i(2, 2), "on the chest, under the boulder")
+	assert_true(not s.hero_dead, "the chest holds the boulder, not the hero")
+	assert_eq(s.hero.hold_ticks, 0, "he is not holding it")
 
 
 func test_blue_chest_holds_the_key_diamond() -> void:

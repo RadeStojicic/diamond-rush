@@ -16,6 +16,8 @@ var floors: PackedByteArray = PackedByteArray()
 var grid: PackedInt32Array = PackedInt32Array()
 ## Wall message id per cell, "" = none (rotates with its chamber).
 var messages: PackedStringArray = PackedStringArray()
+## Look of each message wall: message id -> "paper" | "sign" (set on load, never changes).
+var message_styles: Dictionary[String, String] = {}
 ## 1 = the cell lies in a secret room that is not found yet: drawn as rock, objects in it hidden.
 ## Only the renderer cares; it lives here so undo and chamber rotation carry it.
 var hidden: PackedByteArray = PackedByteArray()
@@ -203,6 +205,7 @@ func duplicate_deep() -> SimState:
 	copy.floors = floors.duplicate()
 	copy.grid = grid.duplicate()
 	copy.messages = messages.duplicate()
+	copy.message_styles = message_styles  # never changes after loading: shared
 	copy.hidden = hidden.duplicate()
 	for id: int in objects:
 		copy.objects[id] = objects[id].duplicate_object()

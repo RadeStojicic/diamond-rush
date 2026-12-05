@@ -1,6 +1,9 @@
 extends Node
 ## Root of the game (main.tscn): the game-flow state machine. Owner: Developer B.
-##   TITLE -> ROOM (room1 .. room3) -> ENDING -> CREDITS -> TITLE
+##   TITLE (title, main menu) -> ROOM (room1 .. room3, "room complete" panel between rooms)
+##   -> ENDING -> CREDITS -> TITLE
+## NEW GAME starts room1 (the story intro scene comes later); CONTINUE starts the saved room.
+## Both play the level's camera fly-over. The run is saved when a room starts and is completed.
 ## The level is Developer A's level.tscn, used only through the LevelAPI (contract 7.4).
 ## Until A's level is merged (Sync 1) level.tscn is an empty stub: the flow still runs and
 ## F8 (debug builds) finishes the current room.
@@ -26,6 +29,7 @@ var room_id := ""
 var _screen: Control = null   # title / ending / credits, whichever is showing
 var _pause: Control = null
 var _shop: Control = null
+var _complete: Control = null # "room complete" panel
 var _busy := false            # a transition is running: ignore input and signals that start another
 
 
@@ -33,6 +37,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # Esc must work while paused; Level stays PAUSABLE
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_hud.level = level
+	GameSettings.load_and_apply()
 	EventBus.room_completed.connect(_on_room_completed)
 	EventBus.final_diamond_touched.connect(_on_final_diamond_touched)
 	_show_title()
@@ -46,41 +51,97 @@ func has_level() -> bool:
 
 func _show_title() -> void:
 	state = State.TITLE
+	_close_room_complete()
 	_set_paused(false)
 	_hud.hide()
 	_load_room(Consts.ROOMS[0], false)   # room1 runs behind the menu, without input
 	Audio.play_music(&"title")
 	var title := TITLE_SCENE.instantiate()
-	title.play_pressed.connect(_on_play)
+	title.new_game_pressed.connect(_on_new_game)
+	title.continue_pressed.connect(_on_continue)
 	title.shop_pressed.connect(open_shop)
 	title.quit_pressed.connect(func() -> void: get_tree().quit())
 	_set_screen(title)
 
 
-func _on_play() -> void:
+## NEW GAME: forget the saved run and start room1.
+func _on_new_game() -> void:
+	SaveData.clear_progress()
 	await _with_fade(func() -> void:
 		_set_screen(null)
 		_enter_room(Consts.ROOMS[0]))
 
 
+## Old name, kept for scripts that start a game directly.
+func _on_play() -> void:
+	await _on_new_game()
+
+
+## CONTINUE: the saved room (room1 if the saved room has no level file any more).
+func _on_continue() -> void:
+	if not SaveData.has_progress():
+		return
+	var id := str(SaveData.progress.get("room", ""))
+	if not Consts.ROOMS.has(id) or not FileAccess.file_exists(LEVEL_FILE % id):
+		id = Consts.ROOMS[0]
+	await _with_fade(func() -> void:
+		_set_screen(null)
+		_enter_room(id))
+
+
 func _enter_room(id: String) -> void:
 	state = State.ROOM
+	_close_room_complete()
 	_load_room(id, true)
 	_hud.show()
+	SaveData.save_progress(id)
 	if not has_level():
 		_hud.show_notice(Texts.t("hud_level_missing"), 4.0)
 
 
 func _on_room_completed(completed_id: String) -> void:
-	if state != State.ROOM or _busy:
+	if state != State.ROOM or _busy or _complete != null:
 		return
 	_set_input(false)
 	var next := next_room(completed_id)
-	await _with_fade(func() -> void:
-		if next.is_empty():
-			_show_ending()
-		else:
-			_enter_room(next))
+	var got := _room_result()
+	if next.is_empty():
+		SaveData.clear_progress()   # the game is finished
+	else:
+		SaveData.save_progress(next, got["fragments"], got["key"])
+	if level.has_method("play_hero_animation"):
+		level.play_hero_animation("win")
+	_complete = RoomCompletePanel.create(got["fragments"], got["needed"], got["key"], next.is_empty())
+	_complete.next_pressed.connect(func() -> void:
+		_with_fade(func() -> void:
+			_close_room_complete()
+			if next.is_empty():
+				_show_ending()
+			else:
+				_enter_room(next)))
+	_overlays.add_child(_complete)
+	_overlays.move_child(_complete, _transition.get_index())
+
+
+## Fragments collected, fragments needed and the key diamond of the room just played.
+func _room_result() -> Dictionary:
+	var got := { "fragments": 0, "needed": 0, "key": false }
+	if level.has_method("get_diamonds"):
+		var d: Vector2i = level.get_diamonds()
+		got["fragments"] = d.x
+		got["needed"] = d.y
+	var sim = level.get("state")
+	if sim != null:
+		if sim.has_method("needed"):
+			got["needed"] = sim.needed()
+		got["key"] = bool(sim.get("has_key"))
+	return got
+
+
+func _close_room_complete() -> void:
+	if _complete != null:
+		_complete.queue_free()
+		_complete = null
 
 
 ## The room after `id`, or "" when there is none (or its level file does not exist yet).
@@ -101,6 +162,7 @@ func _on_final_diamond_touched() -> void:
 
 func _show_ending() -> void:
 	state = State.ENDING
+	SaveData.clear_progress()   # the game is finished: CONTINUE is off again
 	_hud.hide()
 	_set_input(false)
 	Audio.play_music(&"ending")
@@ -127,7 +189,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			close_shop()
 		elif _pause != null:
 			resume()
-		elif state == State.ROOM:
+		elif state == State.ROOM and _complete == null:
 			pause()
 		else:
 			return
@@ -148,7 +210,6 @@ func pause() -> void:
 		resume()
 		if level.has_method("restart_room"):
 			level.restart_room())
-	_pause.shop_pressed.connect(open_shop)
 	_pause.title_pressed.connect(func() -> void: _with_fade(_show_title))
 	_overlays.add_child(_pause)
 	_overlays.move_child(_pause, _transition.get_index())   # keep the fade on top

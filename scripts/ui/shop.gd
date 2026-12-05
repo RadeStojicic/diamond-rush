@@ -1,12 +1,14 @@
 extends Control
 ## Skin shop screen. Owner: Developer B.
-## Grey placeholder UI built in code; designers' graphics replace the styles later (B6).
+## Same look as the main menu: title picture under a dark overlay, stone panel, stone cards and
+## buttons (assets/ui/main_menu/ui). Arrows move between the cards, the fields and BACK.
 ## Emits `closed` when the player presses Back (the caller decides where to go).
 
 signal closed
 
-const CARD_SIZE := Vector2(220, 300)
-const PREVIEW_SCALE := 3.0
+const PANEL_SIZE := Vector2(940, 640)
+const CARD_SIZE := Vector2(236, 270)
+const PREVIEW_SIZE := Vector2(112, 112)
 const EMAIL_RE := "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
 
 var _status: Label
@@ -14,8 +16,11 @@ var _cards_box: HBoxContainer
 var _retry_btn: Button
 var _email_edit: LineEdit
 var _name_edit: LineEdit
+var _back: Button
 var _waiting: Control
 var _waiting_label: Label
+var _reopen: Button
+var _cancel: Button
 var _email_re := RegEx.create_from_string(EMAIL_RE)
 
 
@@ -39,116 +44,108 @@ func refresh() -> void:
 	if not ok:
 		_set_status(Texts.t("shop_offline"))
 		_retry_btn.show()
+		_link_focus()
 		return
 	_set_status("")
 	_rebuild_cards()
+	_link_focus(true)   # start on the first card
 	if ShopService.is_buying():
 		_show_waiting(true)
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.08, 0.1, 0.96)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(UiKit.title_backdrop(0.7))
+	var panel := UiKit.menu_panel(PANEL_SIZE)
+	add_child(panel)
 
 	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_theme_constant_override("separation", 18)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.offset_left = 36
+	root.offset_right = -36
+	root.offset_top = 26
+	root.offset_bottom = -26
+	root.add_theme_constant_override("separation", 14)
 	root.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(root)
+	panel.add_child(root)
 
-	var title := Label.new()
-	title.text = Texts.t("shop_title")
-	title.add_theme_font_size_override("font_size", 44)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(title)
+	root.add_child(UiKit.menu_label(Texts.t("menu_shop"), 28, UiKit.ACCENT))
 
 	_cards_box = HBoxContainer.new()
 	_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards_box.add_theme_constant_override("separation", 24)
+	_cards_box.add_theme_constant_override("separation", 22)
+	_cards_box.custom_minimum_size = Vector2(0, CARD_SIZE.y)
 	root.add_child(_cards_box)
 
-	_status = Label.new()
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status = UiKit.menu_label("", 16)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(700, 0)
+	_status.custom_minimum_size = Vector2(760, 0)
 	_status.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	root.add_child(_status)
 
-	_retry_btn = Button.new()
-	_retry_btn.text = Texts.t("shop_retry")
-	_retry_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_retry_btn.pressed.connect(refresh)
+	_retry_btn = UiKit.menu_button(Texts.t("shop_retry").to_upper(), refresh, Vector2(220, 46))
 	root.add_child(_retry_btn)
 
 	var form := GridContainer.new()
 	form.columns = 2
 	form.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	form.add_theme_constant_override("h_separation", 12)
+	form.add_theme_constant_override("h_separation", 16)
+	form.add_theme_constant_override("v_separation", 10)
 	root.add_child(form)
 	_email_edit = _add_field(form, Texts.t("shop_email"), SaveData.email, "player@example.com")
 	_name_edit = _add_field(form, Texts.t("shop_name"), SaveData.player_name, "Player")
 
-	var back := Button.new()
-	back.text = Texts.t("shop_back")
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.custom_minimum_size = Vector2(160, 0)
-	back.pressed.connect(func() -> void: closed.emit())
-	root.add_child(back)
+	_back = UiKit.menu_button(Texts.t("shop_back").to_upper(), func() -> void: closed.emit(), Vector2(220, 50))
+	root.add_child(_back)
 
 	_build_waiting_overlay()
+	_link_focus()
 
 
 func _add_field(parent: Control, label_text: String, value: String, placeholder: String) -> LineEdit:
-	var label := Label.new()
-	label.text = label_text
+	var label := UiKit.menu_label(label_text, 16)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	parent.add_child(label)
-	var edit := LineEdit.new()
-	edit.text = value
-	edit.placeholder_text = placeholder
-	edit.custom_minimum_size = Vector2(320, 0)
+	var edit := UiKit.menu_line_edit(value, placeholder)
 	parent.add_child(edit)
 	return edit
 
 
 func _build_waiting_overlay() -> void:
-	_waiting = ColorRect.new()
-	(_waiting as ColorRect).color = Color(0, 0, 0, 0.8)
-	_waiting.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_waiting.mouse_filter = Control.MOUSE_FILTER_STOP   # block clicks on the cards behind
+	_waiting = UiKit.backdrop(Color(0, 0, 0, 0.6))   # also blocks clicks on the cards behind
 	add_child(_waiting)
+	var panel := UiKit.menu_panel(Vector2(680, 280))
+	_waiting.add_child(panel)
 
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 30
+	box.offset_right = -30
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 14)
-	_waiting.add_child(box)
+	box.add_theme_constant_override("separation", 16)
+	panel.add_child(box)
 
-	_waiting_label = Label.new()
-	_waiting_label.add_theme_font_size_override("font_size", 28)
-	_waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_waiting_label = UiKit.menu_label("", 22, UiKit.ACCENT)
 	box.add_child(_waiting_label)
-
-	var hint := Label.new()
-	hint.text = Texts.t("shop_waiting_hint")
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var hint := UiKit.menu_label(Texts.t("shop_waiting_hint"), 15)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 16)
+	buttons.add_theme_constant_override("separation", 20)
 	box.add_child(buttons)
-	var reopen := Button.new()
-	reopen.text = Texts.t("shop_reopen")
-	reopen.pressed.connect(ShopService.reopen_payment_page)
-	buttons.add_child(reopen)
-	var cancel := Button.new()
-	cancel.text = Texts.t("shop_cancel")
-	cancel.pressed.connect(ShopService.cancel)
-	buttons.add_child(cancel)
+	_reopen = UiKit.menu_button(Texts.t("shop_reopen").to_upper(), ShopService.reopen_payment_page, Vector2(230, 50))
+	buttons.add_child(_reopen)
+	_cancel = UiKit.menu_button(Texts.t("shop_cancel").to_upper(), ShopService.cancel, Vector2(230, 50))
+	buttons.add_child(_cancel)
+	_reopen.focus_neighbor_right = _reopen.get_path_to(_cancel)
+	_reopen.focus_neighbor_left = _reopen.get_path_to(_cancel)
+	_cancel.focus_neighbor_right = _cancel.get_path_to(_reopen)
+	_cancel.focus_neighbor_left = _cancel.get_path_to(_reopen)
+	for b: Button in [_reopen, _cancel]:
+		b.focus_neighbor_top = b.get_path()
+		b.focus_neighbor_bottom = b.get_path()
 
 	_waiting.hide()
 
@@ -156,6 +153,46 @@ func _build_waiting_overlay() -> void:
 func _show_waiting(show_it: bool) -> void:
 	_waiting_label.text = Texts.t("shop_waiting")
 	_waiting.visible = show_it
+	if show_it:
+		_cancel.grab_focus.call_deferred()
+	else:
+		_link_focus()
+
+
+## Keyboard: left / right between the card buttons, up / down through cards, fields and BACK.
+func _link_focus(force_first := false) -> void:
+	var card_buttons: Array[Button] = []
+	for card in _cards_box.get_children():
+		var b := _card_button(card)
+		if b != null and not b.disabled and not b.is_queued_for_deletion():
+			card_buttons.append(b)
+	var column: Array = []
+	if not card_buttons.is_empty():
+		column.append(card_buttons[0])
+	if _retry_btn.visible:
+		column.append(_retry_btn)
+	column.append_array([_email_edit, _name_edit, _back])
+	UiKit.link_focus(card_buttons, true, false)
+	UiKit.link_focus(column, true, false)
+	var below: Control = column[1] if column.size() > 1 else _back
+	for i in card_buttons.size():
+		var b := card_buttons[i]
+		b.focus_neighbor_left = b.get_path_to(card_buttons[(i - 1 + card_buttons.size()) % card_buttons.size()])
+		b.focus_neighbor_right = b.get_path_to(card_buttons[(i + 1) % card_buttons.size()])
+		b.focus_neighbor_top = b.get_path_to(_back)
+		b.focus_neighbor_bottom = b.get_path_to(below)
+	if not card_buttons.is_empty():
+		_back.focus_neighbor_bottom = _back.get_path_to(card_buttons[0])
+		below.focus_neighbor_top = below.get_path_to(card_buttons[0])
+	var owner_focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if force_first or owner_focus == null or not is_ancestor_of(owner_focus) or not owner_focus.is_visible_in_tree():
+		(column[0] as Control).grab_focus.call_deferred()
+
+
+func _card_button(card: Node) -> Button:
+	if card.get_child_count() == 0 or card.get_child(0).get_child_count() < 4:
+		return null
+	return card.get_child(0).get_child(3) as Button
 
 
 func _clear_cards() -> void:
@@ -169,15 +206,18 @@ func _rebuild_cards() -> void:
 	for skin_id in ShopService.catalog:
 		if Skins.is_known(skin_id):
 			_cards_box.add_child(_make_card(skin_id, ShopService.catalog[skin_id]))
+	_link_focus()
 
 
+## Stone card: preview, name, price, BUY / SELECT / SELECTED (box child 3: the smoke test reads it).
 func _make_card(skin_id: String, info: Dictionary) -> Control:
 	var card := PanelContainer.new()
 	card.name = "Card_" + skin_id
 	card.custom_minimum_size = CARD_SIZE
+	card.add_theme_stylebox_override(&"panel", UiKit.menu_panel_style(18))
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
 
 	var preview := TextureRect.new()
@@ -188,33 +228,27 @@ func _make_card(skin_id: String, info: Dictionary) -> Control:
 	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	preview.custom_minimum_size = Vector2.ONE * Consts.TILE * PREVIEW_SCALE
+	preview.custom_minimum_size = PREVIEW_SIZE
 	box.add_child(preview)
 
-	var name_label := Label.new()
-	name_label.text = str(info.get("name", skin_id))
-	name_label.add_theme_font_size_override("font_size", 22)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(name_label)
-
+	box.add_child(UiKit.menu_label(str(info.get("name", skin_id)).to_upper(), 20))
 	var price: Variant = info.get("price", 0)
-	var price_label := Label.new()
-	price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	price_label.text = Texts.t("shop_free") if _is_free(price) else Texts.t("shop_price", { "price": _format_price(price) })
-	box.add_child(price_label)
+	var price_text := Texts.t("shop_free") if _is_free(price) else Texts.t("shop_price", { "price": _format_price(price) })
+	box.add_child(UiKit.menu_label(price_text, 16, UiKit.ACCENT))
 
-	var button := Button.new()
-	button.custom_minimum_size = Vector2(140, 36)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	if Skins.current_skin() == skin_id:
-		button.text = Texts.t("shop_selected")
-		button.disabled = true
+	var text := ""
+	var action := func() -> void: pass
+	var selected := Skins.current_skin() == skin_id
+	if selected:
+		text = Texts.t("shop_selected")
 	elif SaveData.has_skin(skin_id):
-		button.text = Texts.t("shop_select")
-		button.pressed.connect(func() -> void: Skins.set_skin(skin_id))
+		text = Texts.t("shop_select")
+		action = func() -> void: Skins.set_skin(skin_id)
 	else:
-		button.text = Texts.t("shop_buy")
-		button.pressed.connect(_on_buy_pressed.bind(skin_id))
+		text = Texts.t("shop_buy")
+		action = _on_buy_pressed.bind(skin_id)
+	var button := UiKit.menu_button(text.to_upper(), action, Vector2(180, 46))
+	button.disabled = selected
 	box.add_child(button)
 	return card
 

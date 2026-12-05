@@ -57,6 +57,18 @@ func play_music(track: StringName, fade: float = 1.0) -> void:
 		_music_tween.chain().tween_callback(old.stop)
 
 
+## Volumes from the settings, 0..1 each (0 = silent). Music keeps its -6 dB headroom.
+func set_volumes(music: float, sfx: float) -> void:
+	music_volume_db = _to_db(music) + (-6.0 if music > 0.0 else 0.0)
+	sfx_volume_db = _to_db(sfx)
+	if _music_active.playing and (_music_tween == null or not _music_tween.is_running()):
+		_music_active.volume_db = music_volume_db
+
+
+func _to_db(linear: float) -> float:
+	return SILENT_DB if linear <= 0.0 else maxf(linear_to_db(linear), SILENT_DB)
+
+
 func stop_music(fade: float = 1.0) -> void:
 	play_music(&"", fade)
 
@@ -68,7 +80,7 @@ func current_music() -> StringName:
 ## Plays a short sound on the next free voice (oldest voice is reused when all are busy).
 func play_sfx(sfx: StringName, pitch_jitter: float = 0.0) -> void:
 	var stream := _find(SFX_DIR, sfx)
-	if stream == null:
+	if stream == null or sfx_volume_db <= SILENT_DB:
 		return
 	var player := _sfx_pool[_sfx_next]
 	_sfx_next = (_sfx_next + 1) % _sfx_pool.size()
@@ -92,6 +104,7 @@ func _connect_signals() -> void:
 	EventBus.snake_killed.connect(func(_c: Vector2i) -> void: play_sfx(&"snake_killed"))
 	EventBus.ice_broken.connect(func(_c: Vector2i) -> void: play_sfx(&"ice"))
 	EventBus.room_completed.connect(func(_r: String) -> void: play_sfx(&"room_complete"))
+	EventBus.message_shown.connect(func(_id: String) -> void: play_sfx(&"message", 0.05))
 	EventBus.room_loaded.connect(func(room_id: String) -> void: play_music(StringName(room_id)))
 	EventBus.purchase_state_changed.connect(func(_o: String, state: String) -> void:
 		if state == "paid":

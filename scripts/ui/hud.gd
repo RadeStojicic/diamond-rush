@@ -1,23 +1,32 @@
 extends Control
-## In-room HUD: room name, diamonds, controls hint, short notices. Owner: Developer B.
+## In-room HUD: room name, fragment counter (top right), controls hint, short notices.
+## Owner: Developer B. Short messages (message blocks, the snake's lines, hints) go to the
+## stone tablet at the bottom (MessageTablet).
 ## Lives on a CanvasLayer (screen space), so it does not scroll with the level camera.
 
 const NOTICE_TIME := 2.0
+## Seconds a message-block text stays after the hero steps off the block.
+const MESSAGE_LINGER := 0.5
+## Fragment counter: small stone panel (message tablet 9-slice) in the top-right corner,
+## always visible in a room with fragments, updated on every pickup.
+const TABLET_DIR := "res://assets/ui/message_tablet/"
+const FRAGMENT_PANEL_SIZE := Vector2(264, 60)
+const FRAGMENT_TEXT_COLOR := Color("#ECE2C4")
+const FRAGMENT_OUTLINE := Color("#1E1812")
 
-var level: Node = null   # LevelController (LevelAPI, contract 7.4); set by main_flow.gd
+var level: Node = null:  # LevelController (LevelAPI, contract 7.4); set by main_flow.gd
+	set = _set_level
 
 var _room_label: Label
-var _diamond_label: Label
+var _fragment_panel: Control
+var _fragment_label: Label
 var _hint_label: Label
 var _notice: Label
 var _notice_tween: Tween
-var _message: PanelContainer
-var _message_label: Label
-var _message_tween: Tween
-var _message_id := ""
 var _room_id := ""
 var _collected := 0
 var _total := 0
+var _tablet: MessageTablet
 
 
 func _ready() -> void:
@@ -28,13 +37,7 @@ func _ready() -> void:
 	_room_label.position = Vector2(24, 16)
 	add_child(_room_label)
 
-	_diamond_label = UiKit.label("", 26, HORIZONTAL_ALIGNMENT_RIGHT)
-	_diamond_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_diamond_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_diamond_label.offset_right = -24
-	_diamond_label.offset_top = 14
-	_diamond_label.add_theme_color_override("font_color", UiKit.ACCENT)
-	add_child(_diamond_label)
+	_build_fragment_panel()
 
 	_hint_label = UiKit.label("", 16)
 	_hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -51,10 +54,14 @@ func _ready() -> void:
 	_notice.modulate.a = 0.0
 	add_child(_notice)
 
-	_build_message_panel()
-	EventBus.message_nearby.connect(_on_message_nearby)
-	EventBus.message_left.connect(_on_message_left)
+	_tablet = MessageTablet.new()
+	_tablet.name = "MessageTablet"
+	add_child(_tablet)
+
 	EventBus.room_loaded.connect(_on_room_loaded)
+	EventBus.message_shown.connect(func(id: String) -> void: show_message(Texts.t(id), &"note", "msg_" + id))
+	# stepping off a message block closes its text soon (MESSAGE_LINGER s)
+	EventBus.message_left.connect(func(id: String) -> void: _tablet.dismiss("msg_" + id, MESSAGE_LINGER))
 	EventBus.diamond_collected.connect(_on_diamond_collected)
 	EventBus.exit_opened.connect(func(_c: Vector2i) -> void: show_notice(Texts.t("hud_exit_open")))
 	EventBus.rewound.connect(_sync_from_level.unbind(1))
@@ -75,54 +82,46 @@ func show_notice(text: String, time: float = NOTICE_TIME) -> void:
 	_notice_tween.tween_property(_notice, "modulate:a", 0.0, 0.5)
 
 
-## Wall message "carved in stone" at the bottom of the screen (a panel, not text on the wall,
-## because the wall can rotate with its chamber).
-func _build_message_panel() -> void:
-	_message = PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.22, 0.2, 0.17, 0.92)
-	style.border_color = Color(0.45, 0.4, 0.32)
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(4)
-	style.content_margin_left = 28
-	style.content_margin_right = 28
-	style.content_margin_top = 14
-	style.content_margin_bottom = 14
-	_message.add_theme_stylebox_override("panel", style)
-	_message.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_message.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_message.offset_bottom = -48
-	_message_label = UiKit.label("", 24)
-	_message_label.add_theme_color_override("font_color", Color(0.93, 0.88, 0.75))
-	_message.add_child(_message_label)
-	_message.modulate.a = 0.0
-	add_child(_message)
+## Queues a message on the stone tablet (see MessageTablet.show_message).
+func show_message(text: String, icon: StringName = &"note", tag: String = "", on_done := Callable()) -> void:
+	_tablet.show_message(text, icon, tag, on_done)
 
 
-func _on_message_nearby(msg_id: String) -> void:
-	_message_id = msg_id
-	_message_label.text = Texts.t(msg_id)
-	_fade_message(1.0)
+func tablet() -> MessageTablet:
+	return _tablet
 
 
-func _on_message_left(msg_id: String) -> void:
-	if msg_id == _message_id:
-		_message_id = ""
-		_fade_message(0.0)
+func _set_level(value: Node) -> void:
+	level = value
+	if level == null:
+		return
+	if level.has_signal("gate_locked") and not level.gate_locked.is_connected(_on_gate_locked):
+		level.gate_locked.connect(_on_gate_locked)
+	if level.has_signal("dialog_requested") and not level.dialog_requested.is_connected(_on_dialog_requested):
+		level.dialog_requested.connect(_on_dialog_requested)
 
 
-func _fade_message(to: float) -> void:
-	if _message_tween:
-		_message_tween.kill()
-	_message_tween = create_tween()
-	_message_tween.tween_property(_message, "modulate:a", to, 0.25)
+## The level waits until dialog_finished(): one tablet message per line, snake icon.
+func _on_dialog_requested(lines: PackedStringArray) -> void:
+	for i in lines.size():
+		var last := i == lines.size() - 1
+		_tablet.show_message(Texts.t(lines[i]), &"snake", "", _finish_dialog if last else Callable())
+
+
+func _finish_dialog() -> void:
+	if level != null and level.has_method("dialog_finished"):
+		level.dialog_finished()
+
+
+## Walked into the closed gate.
+func _on_gate_locked(fragments_missing: int, key_missing: bool) -> void:
+	var id := "hint_gate_both" if fragments_missing > 0 and key_missing else ("hint_gate_key" if key_missing else "hint_gate_fragments")
+	show_message(Texts.t(id, { "n": fragments_missing }), &"warning", "gate")
 
 
 func _on_room_loaded(room_id: String) -> void:
 	_room_id = room_id
-	_message_id = ""
-	_message.modulate.a = 0.0
+	_tablet.clear()
 	_sync_from_level()
 
 
@@ -130,7 +129,7 @@ func _on_diamond_collected(_cell: Vector2i, collected: int, total: int) -> void:
 	_collected = collected
 	_total = total
 	_refresh()
-	_bump(_diamond_label)
+	_bump(_fragment_panel)
 
 
 func _sync_from_level() -> void:
@@ -138,16 +137,75 @@ func _sync_from_level() -> void:
 		var d: Vector2i = level.get_diamonds()
 		_collected = d.x
 		_total = d.y
+		# The goal is the fragments that open the gate (room1: 15 of 18), the same number the
+		# diamond_collected event carries.
+		var sim = level.get("state")
+		if sim != null and sim.has_method("needed"):
+			_total = sim.needed()
 	_refresh()
 
 
 func _refresh() -> void:
 	var n := Consts.ROOMS.find(_room_id) + 1
 	_room_label.text = Texts.t("hud_room", { "n": n, "name": Texts.t("room_name_" + _room_id) }) if n > 0 else ""
-	_diamond_label.text = Texts.t("hud_diamonds", { "collected": _collected, "total": _total }) if _total > 0 else ""
+	_fragment_label.text = Texts.t("hud_fragment", { "n": _collected, "total": _total })
+	_fragment_panel.visible = _total > 0
 	_hint_label.text = Texts.t("hud_hint")
-	if not _message_id.is_empty():
-		_message_label.text = Texts.t(_message_id)
+
+
+func _build_fragment_panel() -> void:
+	_fragment_panel = Control.new()
+	_fragment_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fragment_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fragment_panel.offset_left = -FRAGMENT_PANEL_SIZE.x - 16
+	_fragment_panel.offset_right = -16
+	_fragment_panel.offset_top = 12
+	_fragment_panel.offset_bottom = 12 + FRAGMENT_PANEL_SIZE.y
+	add_child(_fragment_panel)
+
+	var back := NinePatchRect.new()
+	if ResourceLoader.exists(TABLET_DIR + "message_tablet_9slice.png"):
+		back.texture = load(TABLET_DIR + "message_tablet_9slice.png")
+	back.patch_margin_left = 24
+	back.patch_margin_right = 24
+	back.patch_margin_top = 20
+	back.patch_margin_bottom = 20
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fragment_panel.add_child(back)
+
+	# icon + text as one row, centred in the panel
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override(&"separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fragment_panel.add_child(row)
+
+	var icon := TextureRect.new()
+	if ResourceLoader.exists(TABLET_DIR + "msg_icon_fragment.png"):
+		icon.texture = load(TABLET_DIR + "msg_icon_fragment.png")
+	icon.custom_minimum_size = Vector2(32, 32)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+
+	_fragment_label = Label.new()
+	_fragment_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fragment_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fragment_label.add_theme_font_override(&"font", UiKit.pixel_font())
+	_fragment_label.add_theme_font_size_override(&"font_size", 20)
+	_fragment_label.add_theme_color_override(&"font_color", FRAGMENT_TEXT_COLOR)
+	_fragment_label.add_theme_color_override(&"font_outline_color", FRAGMENT_OUTLINE)
+	_fragment_label.add_theme_constant_override(&"outline_size", 4)
+	row.add_child(_fragment_label)
+	_fragment_panel.visible = false
+
+
+## Text of the fragment counter ("" when hidden).
+func fragment_text() -> String:
+	return _fragment_label.text if _fragment_panel.visible else ""
 
 
 func _bump(node: Control) -> void:

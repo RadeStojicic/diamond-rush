@@ -15,7 +15,9 @@ enum Floor { NONE, ROT_CW, ROT_CCW, EXIT }
 ## connected passage then opens. Solid for everything else until it is found.
 ## CRACK: a wall with a snake-sized crack (only the friend snake passes). DOOR: a stone door,
 ## solid until the friend snake opens it (Developer guide room 1).
-enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR }
+## MESSAGE: a block with paper or a sign ('N'). The hero can stand on it (its text pops up every
+## time); for boulders, diamonds and snakes it is solid like a wall.
+enum Terrain { NONE, WALL, DIRT, SECRET, CRACK, DOOR, MESSAGE }
 
 const UP := Vector2i(0, -1)
 const DOWN := Vector2i(0, 1)
@@ -69,4 +71,7 @@ const CHAR_HIDDEN_CHEST := "H"   # gold chest drawn as a cracked wall until the 
 const CHAR_FRIEND := "F"         # trapped snake that becomes the friend
 const CHAR_CRACK := "K"          # wall with a snake-sized crack
 const CHAR_DOOR := "Q"           # stone door
-const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQ"
+## Message block (Terrain.MESSAGE): its text id and look come from the level JSON.
+const CHAR_MESSAGE := "N"
+const MESSAGE_STYLES: Array[String] = ["paper", "sign"]
+const VALID_CHARS := "#.-O*EIDPRLXSGBHFKQN"

@@ -75,7 +75,8 @@ func test_renderer_draws_terrain_floors_and_objects() -> void:
 	var terrain := renderer.terrain_layer()
 	assert_eq(renderer.terrain_tile_name(Vector2i(0, 1)), "wall", "wall with a wall above")
 	assert_eq(renderer.terrain_tile_name(Vector2i(1, 0)), "wall_top", "top row: grassy wall top")
-	assert_eq(renderer.terrain_tile_name(Vector2i(4, 21)), "wall_note", "message wall r1_msg_start")
+	assert_eq(renderer.terrain_tile_name(Vector2i(4, 21)), "wall_message_paper", "paper message wall r1_msg_start")
+	assert_eq(renderer.terrain_tile_name(Vector2i(4, 18)), "wall_message_sign", "sign message wall r1_msg_friend")
 	assert_eq(renderer.terrain_tile_name(Vector2i(2, 1)), "bush", "vines are bushes")
 	for i in s.terrain.size():
 		var cell := s.cell_at(i)
