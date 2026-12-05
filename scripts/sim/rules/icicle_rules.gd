@@ -6,7 +6,8 @@ extends RefCounted
 ## - Trigger: the hero is in the same column below it, at most TRIGGER_RANGE cells, and every cell
 ##   between them is open (no wall, snow drift, thin ice or object in between).
 ## - Then it shakes SHAKE_TICKS (0.5 s), then falls one cell per FALL_TICKS (twice a boulder's speed).
-## - Falling into the hero's cell (or the hero stepping into a falling icicle) kills him: "icicle".
+## - Falling into the hero's cell (or the hero stepping into a falling icicle) shatters it and costs
+##   him one heart, like a snake bite (hero_bitten, cause "icicle"; the last heart is a real death).
 ## - Falling onto a bat kills the bat (bat_killed); onto a hole fills it (hole_filled, floor again);
 ##   onto anything else it shatters (icicle_shattered). It never comes back (undo keeps it).
 ## Runs after the hero each tick, in object-id order (deterministic).
@@ -77,7 +78,7 @@ static func _update(state: SimState, icicle: SimObject, events: Array[Dictionary
 static func _hits_at_own_cell(state: SimState, icicle: SimObject, events: Array[Dictionary]) -> bool:
 	if state.hero.cell == icicle.cell:
 		_shatter(state, icicle, events)
-		HeroRules.kill_hero(state, "icicle", events)
+		_hit_hero(state, events)
 		return true
 	var other := state.object_at(icicle.cell)
 	if other != null and other.kind == SimTypes.Kind.BAT:
@@ -93,7 +94,7 @@ static func _fall_step(state: SimState, icicle: SimObject, events: Array[Diction
 	if below == state.hero.cell:
 		icicle.cell = below
 		_shatter(state, icicle, events)
-		HeroRules.kill_hero(state, "icicle", events)
+		_hit_hero(state, events)
 		return
 	var obj := state.object_at(below)
 	if obj != null:
@@ -118,6 +119,10 @@ static func _fall_step(state: SimState, icicle: SimObject, events: Array[Diction
 			events.append({ "type": "hole_filled", "cell": below })
 		_:
 			_shatter(state, icicle, events)
+
+
+static func _hit_hero(state: SimState, events: Array[Dictionary]) -> void:
+	events.append({ "type": "hero_bitten", "cell": state.hero.cell, "cause": "icicle" })
 
 
 static func _shatter(state: SimState, icicle: SimObject, events: Array[Dictionary]) -> void:

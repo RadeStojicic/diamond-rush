@@ -74,6 +74,13 @@ func _ticks(s: SimState, n: int, dir: Vector2i = Vector2i.ZERO) -> Array[String]
 	return types
 
 
+func _events(s: SimState, n: int) -> Array[Dictionary]:
+	var all: Array[Dictionary] = []
+	for i in n:
+		all.append_array(Sim.tick(s, SimInput.new()))
+	return all
+
+
 func test_thin_ice_cracks_on_touch_and_breaks_after_a_short_push() -> void:
 	var s := _parse("#####\n#PT-#\n#####")
 	var events := _ticks(s, 1, Vector2i.RIGHT)
@@ -112,18 +119,23 @@ func test_bats_fly_up_and_down_and_turn() -> void:
 	assert_true(not s.hero_dead, "never touched the hero beside its column")
 
 
-func test_bat_flies_over_thin_ice_and_kills_on_touch() -> void:
+func test_bat_flies_over_thin_ice_and_bites_once_on_touch() -> void:
 	var s := _parse("#####\n#-A-#\n#-T-#\n#-P-#\n#####")
-	var types := _ticks(s, 3 * BatRules.STEP_TICKS)
-	assert_true(s.hero_dead, "bitten")
-	assert_eq(s.death_cause, "bat", "cause")
-	assert_true(types.has("hero_died"), "hero_died")
+	var events: Array[Dictionary] = []
+	for i in 3 * BatRules.STEP_TICKS:
+		events = _events(s, 1)
+		if not events.is_empty() and events[0]["type"] == "hero_bitten":
+			break
+	assert_true(events.has({ "type": "hero_bitten", "cell": Vector2i(2, 2), "cause": "bat" }), "bitten: one heart")
+	assert_true(not s.hero_dead, "not a death (the controller takes a heart)")
+	events = _events(s, SnakeRules.REST_TICKS - 1)
+	assert_eq(events.filter(func(e: Dictionary) -> bool: return e["type"] == "hero_bitten").size(), 0, "no second bite while it rests")
 
 
 func test_bat_does_not_bite_from_two_cells_away() -> void:
 	var s := _parse("######\n#-A--#\n#----#\n#----#\n#-P--#\n######")
-	_ticks(s, 1 + BatRules.STEP_TICKS)  # cell at (2,3) already, drawn almost at (2,2)
-	assert_true(not s.hero_dead, "not touching yet")
+	var types := _ticks(s, 1 + BatRules.STEP_TICKS)  # cell at (2,3) already, drawn almost at (2,2)
+	assert_true(not types.has("hero_bitten"), "not touching yet")
 
 
 func test_icicle_shakes_then_falls_and_kills_the_hero_below() -> void:
@@ -133,9 +145,10 @@ func test_icicle_shakes_then_falls_and_kills_the_hero_below() -> void:
 	assert_true(types.has("icicle_shaking"), "the hero is under it: it shakes")
 	_ticks(s, IcicleRules.SHAKE_TICKS - 2)
 	assert_eq(ic.cell, Vector2i(2, 1), "still hanging while it shakes")
-	_ticks(s, 2 + 3 * IcicleRules.FALL_TICKS)
-	assert_true(s.hero_dead, "hit")
-	assert_eq(s.death_cause, "icicle", "cause")
+	var events := _events(s, 2 + 3 * IcicleRules.FALL_TICKS)
+	assert_true(events.has({ "type": "hero_bitten", "cell": Vector2i(2, 4), "cause": "icicle" }), "hit: one heart")
+	assert_true(not s.hero_dead, "not a death")
+	assert_eq(s.count_objects(SimTypes.Kind.ICICLE), 0, "the icicle shattered on him")
 
 
 func test_stepping_away_while_it_shakes_is_safe() -> void:
@@ -143,7 +156,7 @@ func test_stepping_away_while_it_shakes_is_safe() -> void:
 	_ticks(s, 2)
 	_ticks(s, Consts.STEP_TICKS, Vector2i.RIGHT)
 	var types := _ticks(s, 20)
-	assert_true(not s.hero_dead, "out of the way")
+	assert_true(not types.has("hero_bitten"), "out of the way")
 	assert_true(types.has("icicle_shattered"), "it shatters on the floor")
 	assert_eq(s.count_objects(SimTypes.Kind.ICICLE), 0, "gone for good")
 

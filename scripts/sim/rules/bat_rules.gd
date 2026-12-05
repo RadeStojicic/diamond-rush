@@ -5,7 +5,9 @@ extends RefCounted
 ## - Fly up and down, one cell per STEP_TICKS, starting downwards. No gravity.
 ## - Fly over thin ice, holes and the escape path; turn (after standing for one step) at anything
 ##   else: walls, snow drifts, the frozen hero, boulders, chests, other bats.
-## - Kill the hero on touch, measured where both are drawn (SnakeRules.touches) -> hero_died("bat").
+## - Bite the hero on touch, measured where both are drawn (SnakeRules.touches): like a snake bite
+##   it costs one heart, not a death (hero_bitten, cause "bat"). The bat then rests
+##   SnakeRules.REST_TICKS (data "rest"): it keeps flying but does not bite, so the hero can get away.
 ## - Die when a falling boulder (GravityRules) or icicle (IcicleRules) reaches them: bat_killed.
 ## Runs after the hero each tick, in object-id order (deterministic).
 
@@ -23,9 +25,15 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 	ids.sort()
 	for id in ids:
 		var bat := state.objects[id]
+		var rest := int(bat.data.get("rest", 0))
+		if rest > 1:
+			bat.data["rest"] = rest - 1
+		else:
+			bat.data.erase("rest")
 		_update(state, bat)
-		if SnakeRules.touches(state, bat, STEP_TICKS):
-			HeroRules.kill_hero(state, "bat", events)
+		if rest == 0 and SnakeRules.touches(state, bat, STEP_TICKS):
+			bat.data["rest"] = SnakeRules.REST_TICKS
+			events.append({ "type": "hero_bitten", "cell": bat.cell, "cause": "bat" })
 			return
 
 

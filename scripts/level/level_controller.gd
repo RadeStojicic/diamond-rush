@@ -705,7 +705,8 @@ func _emit(events: Array[Dictionary]) -> void:
 					_world.show_splash(state.hero.cell)
 				EventBus.hero_died.emit(e["cause"])
 			"hero_bitten":
-				# A snake bite costs a life but is not a death (no rewind); the snake rests 2 s.
+				# A snake/bat bite or an icicle costs a life but is not a death (no rewind); the snake or
+				# bat rests 2 s.
 				# The last life: a real death (game over, the room starts again).
 				lives -= 1
 				lives_changed.emit(lives)
@@ -713,9 +714,9 @@ func _emit(events: Array[Dictionary]) -> void:
 				_world.show_hero_hurt(SnakeRules.REST_TICKS * Consts.TICK)
 				if lives <= 0:
 					state.hero_dead = true
-					state.death_cause = "snake"
+					state.death_cause = e.get("cause", "snake")
 					_death_timer = Consts.DEATH_FX_TIME
-					EventBus.hero_died.emit("snake")
+					EventBus.hero_died.emit(state.death_cause)
 			"key_collected":
 				_lock_time = CHEST_LOCK_TIME
 				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
