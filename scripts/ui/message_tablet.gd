@@ -39,7 +39,7 @@ const PROMPT_TEXT_ROOM := 150.0  # the text gets this much narrower while the pr
 const PROMPT_BLINK := 1.2        # soft pulses per second
 const PROMPT_BOB_PX := 3.0
 ## Icon names: msg_icon_<name>.png.
-const ICONS: Array[StringName] = [&"snake", &"warning", &"note", &"fragment"]
+const ICONS: Array[StringName] = [&"snake", &"warning", &"note", &"fragment", &"old_hero"]
 ## Story lines with a speaker (show_line): a big face sticks out of the tablet's left end and the
 ## text moves right. The face moves by its mood (PortraitFaces.mood): surprised jumps with a "!",
 ## sad droops, cold shivers, happy bobs; the text types faster or slower to match.

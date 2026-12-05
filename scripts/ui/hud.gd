@@ -193,6 +193,10 @@ const DIALOG_FACES := {
 	"r2_old_hero_2": &"hero_sad",
 	"r2_thaw_1": &"old_hero_grey",
 }
+## Lines said with a small icon in the snake's place instead of a big face (message_tablet ICONS).
+const DIALOG_ICONS := {
+	"r3_old_hero_start": &"old_hero",
+}
 
 
 ## The level waits until dialog_finished(): one tablet message per line, with the speaker's face,
@@ -207,7 +211,7 @@ func _on_dialog_requested(lines: PackedStringArray) -> void:
 		if face != &"":
 			_tablet.show_line(text, face, done, true, page)
 		else:
-			_tablet.show_message(text, &"snake", "", done, true, page)
+			_tablet.show_message(text, DIALOG_ICONS.get(lines[i], &"snake"), "", done, true, page)
 
 
 func _finish_dialog() -> void:
