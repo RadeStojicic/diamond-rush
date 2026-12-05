@@ -9,6 +9,8 @@ extends Control
 ## Menu look (temple stone, StoneButton): the column CONTINUE, NEW GAME, SHOP, SETTINGS, QUIT in
 ## the middle; the PLAYING AS plaque top left and the LOG IN plaque top right, on one line.
 ## Up / Down moves through the column; Right from it, or Up from its first button, goes to LOG IN.
+## CREDITS is a plaque bottom right, mirroring LOG IN (the column is full); Down from the last
+## button goes to it.
 ## Art and placement: assets/ui/main_menu/stone/README.txt. Its 1920 x 1080 numbers are divided
 ## by 1.5 here (the 1280 x 720 stage).
 ##
@@ -19,6 +21,7 @@ signal new_game_pressed
 signal continue_pressed
 signal shop_pressed
 signal quit_pressed
+signal credits_pressed
 
 const STAGE := Vector2(1280, 720)
 const MENU_X := 640.0
@@ -41,6 +44,7 @@ const DECOR := {
 	"settings": [["vine_corner_a.png", "top_right"]],
 	"quit": [["moss_patch.png", "bottom"]],
 	"login": [["vine_corner_a.png", "top_right"]],
+	"credits": [["moss_patch.png", "bottom"]],
 	"banner": [],
 }
 ## The menu column, top to bottom (LOG IN is the plaque top right, not in the column).
@@ -156,11 +160,12 @@ func _build() -> void:
 		"login": _on_login,
 		"settings": open_settings,
 		"quit": quit_pressed.emit,
+		"credits": credits_pressed.emit,
 	}
 	for id: String in actions:
-		var kind := "plaque" if id == "login" else "button"
-		var b := StoneButton.create("", actions[id], kind, Vector2.ZERO, DECOR.get(id, []))
-		b.caption_size = PLAQUE_FONT_SIZE if id == "login" else MENU_FONT_SIZE
+		var plaque := id == "login" or id == "credits"
+		var b := StoneButton.create("", actions[id], "plaque" if plaque else "button", Vector2.ZERO, DECOR.get(id, []))
+		b.caption_size = PLAQUE_FONT_SIZE if plaque else MENU_FONT_SIZE
 		b.focus_entered.connect(func() -> void: _last_focus = b)
 		_menu.add_child(b)
 		buttons[id] = b
@@ -169,6 +174,7 @@ func _build() -> void:
 	login.icon_at = LOGIN_ICON_AT
 	login.caption_center = LOGIN_TEXT_AT
 	buttons["login"].shard_sides = [-1]   # at the screen's right edge
+	buttons["credits"].shard_sides = [-1]
 	buttons["quit"].visible = not OS.has_feature("web")
 	_build_banner()
 	SaveData.account_changed.connect(_update_texts)
@@ -248,7 +254,7 @@ func _update_texts() -> void:
 	_press.text = Texts.t("menu_press_any_key")
 	var ids := { "new_game": "menu_new_game", "continue": "menu_continue", "shop": "menu_shop",
 		"login": "menu_logout" if SaveData.is_logged_in() else "menu_login",
-		"settings": "menu_settings", "quit": "menu_quit" }
+		"settings": "menu_settings", "quit": "menu_quit", "credits": "menu_credits" }
 	for id: String in ids:
 		(buttons[id] as StoneButton).caption = Texts.t(ids[id])
 	_banner.small_caption = Texts.t("account_playing_as")
@@ -297,11 +303,13 @@ func open_menu() -> void:
 		shown.append(b)
 	var login: Button = buttons["login"]
 	login.position = LOGIN_POS
+	var credits: Button = buttons["credits"]
+	credits.position = Vector2(LOGIN_POS.x, STAGE.y - LOGIN_POS.y - credits.size.y)   # mirrors LOG IN
 	if _menu_tween:
 		_menu_tween.kill()
 	_menu_tween = create_tween().set_parallel(true)
 	_menu_tween.tween_property(_dim, "modulate:a", 1.0, 0.3)
-	for plaque: Control in [_banner, login]:
+	for plaque: Control in [_banner, login, credits]:
 		plaque.modulate.a = 0.0
 		_menu_tween.tween_property(plaque, "modulate:a", 1.0, 0.3)
 	for i in shown.size():
@@ -314,6 +322,23 @@ func open_menu() -> void:
 		_menu_tween.tween_property(b, "modulate:a", 1.0, 0.3).set_delay(i * 0.05)
 	UiKit.link_focus(shown)
 	_link_login(login)
+	_link_credits(credits, shown)
+
+
+## CREDITS sits under the column, bottom right: Down from the last button goes to it; Up or Left
+## from it goes back. It keeps the column's wrap-around out of the way (Down from it: stay).
+func _link_credits(credits: Button, shown: Array) -> void:
+	UiKit.link_focus([credits], true, false)   # its click sound
+	if shown.is_empty():
+		return
+	var last: Button = shown[shown.size() - 1]
+	last.focus_neighbor_bottom = last.get_path_to(credits)
+	last.focus_next = last.focus_neighbor_bottom
+	for side in [&"focus_neighbor_top", &"focus_neighbor_left", &"focus_previous"]:
+		credits.set(side, credits.get_path_to(last))
+	credits.focus_neighbor_bottom = NodePath(".")
+	credits.focus_neighbor_right = NodePath(".")
+	credits.focus_next = credits.get_path_to(shown[0])
 
 
 ## LOG IN sits outside the column: Right from any column button, or Up from the first usable one,

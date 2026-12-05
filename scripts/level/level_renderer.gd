@@ -13,6 +13,13 @@ const SOURCE_ID := 0
 const DEAD_TINT := Color(1.0, 0.3, 0.3)
 const WOBBLE_PX := 3.0
 const PUSH_LEAN_PX := 0.0  # B's push frames already lean into the boulder
+## While pushing, the hero's hands reach this many px into the boulder's picture (every room's
+## boulder art has a different margin, so the gap is measured: _push_touch_offset). Per theme: the
+## ice and sandstone boulders' soft rims need the hero a little closer.
+const PUSH_TOUCH_OVERLAP := 3.0
+const PUSH_TOUCH_OVERLAP_THEME := { "ice": 8.0, "tomb": 5.5 }
+## The hero's picture never moves more than this (px) to touch the boulder.
+const PUSH_TOUCH_MAX := 14.0
 const HOLD_SHAKE_PX := 3.0
 const HOLD_SHAKE_HZ := 12.0
 ## The hero's shadow on the floor (tiles wide); see CompanionView.FIGURE_LIFT for the lift.
@@ -90,6 +97,8 @@ const CHECKPOINT_PULSE_TIME := 0.6
 @onready var _debug_grid: DebugGrid = $DebugGrid
 
 var _sprites: Dictionary[int, Sprite2D] = {}
+var _columns: Dictionary = {}       # texture -> visible columns (_visible_columns)
+var _push_fronts: Dictionary = {}   # SpriteFrames -> front edge of its push frames
 var _drawn_terrain := PackedByteArray()
 var _drawn_hidden := PackedByteArray()
 ## Crack stage drawn on each cracked thin ice cell, and the ice_damage it was drawn from (_sync_cracking).
@@ -139,6 +148,10 @@ var _checkpoint_textures: Array[Texture2D] = []  # [inactive, active]
 ## its node, the spiked walls, the old hero, sun plate and in-level exit sprites.
 var _look_data: Dictionary = {}
 var _look: Node2D = null
+## Room 3: the side caves are dark from outside; inside, the hero's head lamp lights them (CaveView).
+var _cave_dark: CaveView.CaveDarkness = null
+var _lamp: CaveView.CaveHeadlamp = null
+var _cave_msec := 0
 ## Room 3's sunbeams: under the objects, so they light the floor and do not wash out a cactus.
 var _beams: Node2D = null
 var _decor_cells: Dictionary = {}
@@ -191,6 +204,10 @@ func _ready() -> void:
 	_hero_shadow.name = "HeroShadow"
 	add_child(_hero_shadow)
 	move_child(_hero_shadow, _companions.get_index())
+	_lamp = CaveView.CaveHeadlamp.new()
+	_lamp.visible = false
+	add_child(_lamp)
+	move_child(_lamp, _hero.get_index() + 1)   # on his hat, in front of his picture
 	_overlay = Node2D.new()
 	_overlay.name = "Overlay"
 	add_child(_overlay)
@@ -264,6 +281,7 @@ func draw(state: SimState, alpha: float) -> void:
 	_water.sync(state)
 	_friend.sync(state, alpha)
 	_sync_hero(state, alpha)
+	_sync_cave(state)
 	_rest_on_hero(state)
 	_update_lift()
 	if not state.hero_dead and WaterRules.rows_left(state) == 1:
@@ -1241,6 +1259,7 @@ func _sync_hero(state: SimState, alpha: float) -> void:
 	var danger := hold_danger(hero)
 	# The camera follows _hero_position; lean and shake only move the sprite.
 	var offset := push_lean(hero)
+	offset.x += _push_touch_offset(state)
 	if danger > 0.0 and not state.hero_dead:
 		offset.x += sin(t * HOLD_SHAKE_HZ * TAU) * HOLD_SHAKE_PX * danger * danger
 	_hero.position = _hero_position + offset
@@ -1391,9 +1410,85 @@ func _used_rect(texture: Texture2D) -> Rect2:
 	return _used_rects[texture]
 
 
+## While the push pose shows: how far (px) the hero's picture moves sideways so the front of his push
+## frames meets the visible edge of the boulder he pushes. The boulder pictures differ per room (the
+## jungle and ice ones have a wide transparent margin), so without this he pushed thin air in some.
+func _push_touch_offset(state: SimState) -> float:
+	var hero := state.hero
+	var face := hero.facing.x
+	if face == 0 or state.hero_dead or hero_animation(hero) != &"push" or _hero.sprite_frames == null:
+		return 0.0
+	var boulder := state.object_at(hero.cell + Vector2i(face, 0))
+	if boulder == null or boulder.kind != SimTypes.Kind.BOULDER or not _sprites.has(boulder.id):
+		return 0.0
+	var sprite: Sprite2D = _sprites[boulder.id]
+	var cols := _visible_columns(sprite.texture)
+	var half := (cols.y - cols.x) * 0.5 * absf(sprite.scale.x)   # round: the same however it has turned
+	var edge := sprite.position.x - face * half
+	var front := _push_front() * absf(_hero.scale.x)
+	var hands := _hero_position.x + face * front
+	var overlap: float = PUSH_TOUCH_OVERLAP_THEME.get(_art.theme if _art != null else "", PUSH_TOUCH_OVERLAP)
+	return clampf(edge - hands + face * overlap, -PUSH_TOUCH_MAX, PUSH_TOUCH_MAX)
+
+
+## The push frames' front edge (px right of the picture's centre, the art faces right): the furthest
+## of all frames, so the hero does not jitter as the frames change.
+func _push_front() -> float:
+	var frames := _hero.sprite_frames
+	if _push_fronts.has(frames):
+		return _push_fronts[frames]
+	var front := 0.0
+	if frames.has_animation(&"push"):
+		for i in frames.get_frame_count(&"push"):
+			var tex := frames.get_frame_texture(&"push", i)
+			if tex != null:
+				front = maxf(front, _visible_columns(tex).y - tex.get_width() * 0.5)
+	_push_fronts[frames] = front
+	return front
+
+
+## First and last+1 column with clearly visible pixels (texture px).
+func _visible_columns(texture: Texture2D) -> Vector2:
+	if _columns.has(texture):
+		return _columns[texture]
+	var cols := Vector2(0, texture.get_width())
+	var image := texture.get_image()
+	if image != null and not image.is_empty():
+		if image.is_compressed():
+			image = image.duplicate()
+			image.decompress()
+		var left := image.get_width()
+		var right := 0
+		for y in image.get_height():
+			for x in image.get_width():
+				if image.get_pixel(x, y).a > VISIBLE_ALPHA:
+					left = mini(left, x)
+					right = maxi(right, x + 1)
+		var k := texture.get_width() / float(image.get_width())
+		if right > left:
+			cols = Vector2(left * k, right * k)
+	_columns[texture] = cols
+	return cols
+
+
 ## 0 = safe .. 1 = about to be crushed by the boulder the hero is holding up.
 static func hold_danger(hero: SimHero) -> float:
 	return clampf(float(hero.hold_ticks) / Consts.HOLD_TICKS, 0.0, 1.0)
+
+
+## Room 3's side caves: dark from outside; inside, the head lamp lights the way he faces.
+func _sync_cave(state: SimState) -> void:
+	var now := Time.get_ticks_msec()
+	var delta := minf((now - _cave_msec) / 1000.0, 0.1)
+	_cave_msec = now
+	var inside := _cave_dark != null and is_instance_valid(_cave_dark) and _cave_dark.contains(_hero_position) 		and not state.hero_dead
+	var facing := Vector2(state.hero.facing)
+	if facing == Vector2.ZERO:
+		facing = Vector2.LEFT if _hero.flip_h else Vector2.RIGHT
+	var centre := _hero.position + _hero.offset
+	if _cave_dark != null and is_instance_valid(_cave_dark):
+		_cave_dark.update(centre, facing, inside, delta)
+	_lamp.update(centre, facing, inside, delta)
 
 
 ## Sprite offset toward the boulder while the push charges (grows as the charge empties).
@@ -1602,6 +1697,7 @@ func exit_gate_shown(cell: Vector2i) -> bool:
 ## The level JSON "look" (README_LEVEL3 section 6): decorations over cells (they replace the wall
 ## picture there), the side caves darkened, soft sunbeams, the gold pyramid outline.
 func _build_look(state: SimState) -> void:
+	_cave_dark = null
 	for layer: Node2D in [_look, _beams]:
 		for child in layer.get_children():
 			layer.remove_child(child)
@@ -1646,6 +1742,9 @@ func _build_look(state: SimState) -> void:
 		mul.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
 		cave.material = mul
 		_look.add_child(cave)
+		# and they are a secret: pitch dark until the hero walks in with his torch
+		_cave_dark = CaveView.make_darkness(poly, state)
+		_look.add_child(_cave_dark)
 	for entry: Variant in _look_data.get("sunbeams", []):
 		if entry is Dictionary:
 			var beam := Sprite2D.new()

@@ -36,7 +36,7 @@ func test_the_pause_menu_has_no_restart_any_more() -> void:
 	Engine.get_main_loop().root.add_child(pause)
 	var texts: Array[String] = []
 	for b: Button in pause._buttons:
-		texts.append(b.text)
+		texts.append(b.caption if b is StoneButton else b.text)   # stone buttons draw their text (caption)
 	assert_eq(texts, [Texts.t("pause_resume"), Texts.t("pause_settings"), Texts.t("pause_main_menu")] as Array[String], "RESUME, SETTINGS, MAIN MENU")
 	pause.get_parent().remove_child(pause)
 	pause.free()

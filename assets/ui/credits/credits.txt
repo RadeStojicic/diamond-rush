@@ -1,0 +1,56 @@
+LOST FRAGMENT
+
+A game made for DevFest 2026: GameJam Hackaton
+Theme: Old with the New
+
+
+— TEAM —
+
+Project Lead ............... Valentina Stanković
+Game Design ................ Suzana Tešović
+                             Valentina Stanković
+Story & Dialogue ........... Valentina Stanković
+                             Suzana Tešović
+Art Direction .............. Suzana Tešović
+Programming ................ Rade Stojičić
+                             Nikola Todorović
+Level Design ............... Rade Stojičić
+                             Nikola Todorović
+                             Valentina Stanković
+                             Suzana Tešović
+Music & Sound .............. Suzana Tešović
+
+
+— MADE WITH —
+
+Engine ..................... Godot 4
+Art ........................ Gemini (concept art & sprites)
+                             Figma
+Cinematics & Sprite Cleanup  Claude (Anthropic)
+Music ...................... Suno
+                             Audacity
+Fonts ...................... VT323 by Peter Hull
+                             Pixelify Sans by Stefie Justprince
+                             Press Start 2P by CodeMan38
+
+AI tools were used as assistants for art, animation,
+level drafts, sound and music.
+The ideas, the choices and the story are ours.
+
+
+— INSPIRED BY —
+
+Diamond Rush (Gameloft, 2006)
+A fan homage. Not affiliated with or endorsed by Gameloft.
+Diamond Rush is a trademark of Gameloft.
+
+
+— SPECIAL THANKS —
+
+The mentors and organizers of the Game Jam
+Our friends who playtested the game
+Everyone who still remembers the games
+on their old phones
+
+
+— THANK YOU FOR REMEMBERING —
