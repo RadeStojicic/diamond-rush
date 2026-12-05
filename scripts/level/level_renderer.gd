@@ -32,6 +32,8 @@ const VISIBLE_ALPHA := 0.5
 const SNAKE_LENGTH := Vector2(1.0, 1.0)
 ## Bush cut / snow and sand break: seconds per frame (README: 0.06-0.08, about 0.55 s in all).
 const BREAK_FRAME_TIME := 0.07
+## Themes whose break plays a little faster (room 3 sand: 0.4 s in all instead of 0.6 s).
+const BREAK_FRAME_TIMES := { "tomb": 0.05 }
 ## A walking scorpion bobs this many px; a squashed one stays this long before it fades.
 const SCORPION_BOB_PX := 1.5
 const SQUASHED_STAY := 0.8
@@ -1692,12 +1694,13 @@ func show_terrain_break(cell: Vector2i) -> void:
 	sprite.position = Vector2(cell) * Consts.TILE
 	sprite.set_meta(&"break_cell", cell)
 	_floor_sprites.add_child(sprite)
+	var step: float = BREAK_FRAME_TIMES.get(_art.theme, BREAK_FRAME_TIME)
 	var tween := sprite.create_tween()
 	for f in range(1, frames.size()):
-		tween.tween_interval(BREAK_FRAME_TIME)
+		tween.tween_interval(step)
 		tween.tween_callback(sprite.set.bind(&"texture", frames[f]))
-	tween.tween_interval(BREAK_FRAME_TIME)
-	tween.tween_property(sprite, "modulate:a", 0.0, BREAK_FRAME_TIME)
+	tween.tween_interval(step)
+	tween.tween_property(sprite, "modulate:a", 0.0, step)
 	tween.tween_callback(sprite.queue_free)
 
 
