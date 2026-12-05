@@ -49,7 +49,8 @@ async function withServer(fn, opts = {}) {
   const payten = fakePayten();
   const clock = { t: Date.parse("2026-12-04T12:00:00Z") };
   const store = new Store(dataDir);
-  const server = createApp({ cfg, dataDir, store, payten, now: () => clock.t, ...opts }).listen(0);
+  const app = createApp({ cfg, dataDir, store, payten, now: () => clock.t, ...opts });
+  const server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const api = async (method, p, body) => {
@@ -76,7 +77,7 @@ async function withServer(fn, opts = {}) {
   const quiet = [console.log, console.warn, console.error];
   console.log = console.warn = console.error = () => {};
   try {
-    await fn({ api, form, payten, clock, dataDir });
+    await fn({ api, form, payten, clock, dataDir, app });
   } finally {
     [console.log, console.warn, console.error] = quiet;
     server.close();
@@ -153,9 +154,22 @@ test("wrong amount at Payten fails the order", async () => {
   });
 });
 
-test("declined return marks the order FAILED with Payten's message", async () => {
-  await withServer(async ({ api, form }) => {
+test("a forged declined return does not fail the order (the return is not signed)", async () => {
+  await withServer(async ({ api, form, payten, clock }) => {
     const { orderId } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "neon" })).json;
+    const ret = await form("/api/payment/return", { merchantPaymentId: orderId, responseCode: "05", responseMsg: "Declined" });
+    assert.match(ret.text, /did not go through/);
+    assert.equal((await api("GET", `/api/purchase/${orderId}`)).json.status, "PENDING", "Payten lists no sale: still open");
+    payten.txs[orderId] = [approvedTx(orderId, 149)];
+    clock.t += 5000;
+    assert.equal((await api("GET", `/api/purchase/${orderId}`)).json.status, "PAID", "the real payment is delivered");
+  });
+});
+
+test("declined return marks the order FAILED once Payten confirms, with the bank's message", async () => {
+  await withServer(async ({ api, form, payten }) => {
+    const { orderId } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "neon" })).json;
+    payten.txs[orderId] = [approvedTx(orderId, 149, { pgTranReturnCode: "05", transactionStatus: "DC" })];
     const ret = await form("/api/payment/return", { merchantPaymentId: orderId, responseCode: "99", responseMsg: "Declined" });
     assert.match(ret.text, /Payment failed/);
     assert.deepEqual((await api("GET", `/api/purchase/${orderId}`)).json, {
@@ -271,4 +285,17 @@ test("orders and skins survive a server restart", async () => {
   const s2 = new Store(dataDir);
   assert.equal(s2.getOrder("SF1").status, "PAID");
   assert.deepEqual(s2.getSkins("p1"), ["default", "gold"]);
+});
+
+test("open orders are checked by the server itself (no Payten webhook)", async () => {
+  await withServer(async ({ api, payten, clock, app }) => {
+    const { orderId } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "gold" })).json;
+    // the player paid and closed the game: nobody polls, nobody hits the return URL
+    payten.txs[orderId] = [approvedTx(orderId)];
+    clock.t += 30 * 1000;
+    assert.equal(await app.locals.sweepOrders(), 1);
+    assert.deepEqual((await api("GET", "/api/entitlements/p1")).json.skins, ["default", "gold"]);
+    clock.t += 30 * 1000;
+    assert.equal(await app.locals.sweepOrders(), 0, "a PAID order is not checked again");
+  });
 });

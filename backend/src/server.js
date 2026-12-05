@@ -17,6 +17,9 @@ const PLAYER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const RECHECK_MS = 5000; // a PENDING order is re-checked with Payten at most this often while the game polls
 const EXPIRE_MS = 65 * 60 * 1000; // session expiry is 1h; after that a PENDING order with no transaction fails
+// Payten sends no server-to-server notification, so the server itself re-checks open orders this often
+// (PENDING ones, and FAILED ones until they expire): a payment finished after the game was closed is still delivered.
+export const SWEEP_MS = 30 * 1000;
 
 export function createApp({
   cfg = loadConfig(),
@@ -78,19 +81,30 @@ export function createApp({
       });
     }
     if (wasFailed) return store.updateOrder(order.id, { lastCheckedAt: now() });
+    // The browser return is not signed in a way we can check (SD_SHA512 needs a key we do not have), so
+    // its responseCode never fails an order by itself: only Payten's own answer (or expiry) does. Its text
+    // is used only to word a decline that Payten has confirmed.
     const hintDeclined = hint && hint.responseCode && hint.responseCode !== "00";
     const expired = now() - Date.parse(order.createdAt) > EXPIRE_MS;
-    if (ev.failed || hintDeclined || expired) {
-      const message = hintDeclined
-        ? hint.responseMsg || hint.errorMsg || "Payment declined"
-        : expired && !ev.failed
-          ? "Payment session expired"
+    if (ev.failed || expired) {
+      const message = !ev.failed
+        ? "Payment session expired"
+        : hintDeclined
+          ? String(hint.responseMsg || hint.errorMsg || ev.reason).slice(0, 200)
           : ev.reason;
       console.log(`[verify] ${order.id} FAILED: ${message}`);
       return store.updateOrder(order.id, { status: "FAILED", message, lastCheckedAt: now() });
     }
     return store.updateOrder(order.id, { lastCheckedAt: now() });
   }
+
+  /** Re-checks every open order not checked for SWEEP_MS (Payten has no webhook). Returns how many it checked. */
+  async function sweepOrders() {
+    const due = store.listOrders().filter((o) => canVerify(o) && now() - (o.lastCheckedAt ?? 0) >= SWEEP_MS);
+    for (const order of due) await verifyOrder(order);
+    return due.length;
+  }
+  app.locals.sweepOrders = sweepOrders;
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
@@ -154,6 +168,10 @@ export function createApp({
     if (order.status === "FAILED") {
       return res.type("html").send(page("Payment failed", order.message || "The payment did not go through."));
     }
+    if (fields.responseCode && fields.responseCode !== "00") {
+      // the bank says no, but Payten does not list the sale yet: the order stays open until Payten confirms
+      return res.type("html").send(page("Payment did not go through", "You can go back to the game and try again."));
+    }
     res.type("html").send(page("Payment is being checked", "Go back to the game, it will update in a moment."));
   });
 
@@ -190,8 +208,16 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cfg = loadConfig();
   const missing = missingCredentials(cfg);
   if (missing.length) console.warn(`[server] missing in .env: ${missing.join(", ")} (payments will fail)`);
-  createApp({ cfg }).listen(cfg.port, () => {
+  const app = createApp({ cfg });
+  app.listen(cfg.port, () => {
     console.log(`[server] listening on http://localhost:${cfg.port}`);
     console.log(`[server] return URL: ${cfg.publicBaseUrl}/api/payment/return`);
   });
+  // no Payten webhook: check open orders ourselves (also right after a restart)
+  const sweep = () =>
+    app.locals.sweepOrders()
+      .then((n) => n && console.log(`[sweep] checked ${n} open order(s)`))
+      .catch((err) => console.warn("[sweep]", err.message));
+  sweep();
+  setInterval(sweep, SWEEP_MS);
 }
