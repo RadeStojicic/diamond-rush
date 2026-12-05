@@ -272,6 +272,28 @@ func get_lives() -> int:
 	return lives
 
 
+## One fragment picture of this room's theme (purple neon in room 1, aqua in room 2), for the HUD
+## to match its colour. null before a room is loaded or when the art is missing.
+func get_fragment_texture() -> Texture2D:
+	if _world == null or _world.theme_art() == null or _world.theme_art().fragment_frames.is_empty():
+		return null
+	var first = _world.theme_art().fragment_frames[0]
+	if first is Array:
+		return first[0] as Texture2D if not first.is_empty() else null
+	return first as Texture2D
+
+
+## The room's key diamond pictures: [still, shine_1 .. shine_4] in the theme's key colour
+## (blue in room 1, red in room 2). Empty before a room is loaded or when the art is missing.
+func get_key_textures() -> Array[Texture2D]:
+	var out: Array[Texture2D] = []
+	if _world != null and _world.theme_art() != null:
+		for t in _world.theme_art().key_frames:
+			if t is Texture2D:
+				out.append(t)
+	return out
+
+
 ## The room's key diamond (blue chest) is taken. Rooms without one: false.
 func has_key() -> bool:
 	return state != null and state.has_key
@@ -366,12 +388,12 @@ static func _level_file_exists(id: String) -> bool:
 
 func _advance(delta: float) -> void:
 	if state.hero_dead:
-		# Frozen for DEATH_FX_TIME so the death animation plays to the end, then rewind; a boulder
-		# death (falling on him or the 2 s hold running out) restarts the room instead.
+		# Frozen for DEATH_FX_TIME so the death animation plays to the end, then rewind. A boulder
+		# death has emptied every heart: back to the start of the room with full hearts.
 		_death_timer -= delta
 		if _death_timer <= 0.0:
-			if state.death_cause == "crushed" and lives > 0:
-				restart_room()
+			if state.death_cause == "crushed":
+				_restart_after_crush()
 			else:
 				_rewind_after_death()
 		return
@@ -488,6 +510,16 @@ func _reset_timing() -> void:
 	_rot_time = 0.0
 	_world.end_rotation()
 	_input.clear()
+
+
+## Squashed by a boulder: every heart is gone, so game over and the room starts again from the
+## state it was loaded in, with full hearts.
+func _restart_after_crush() -> void:
+	game_over.emit()
+	_world.show_banner("Try again", 1.5)
+	restart_room()
+	lives = SimTypes.LIVES
+	lives_changed.emit(lives)
 
 
 ## After a death: go back DEATH_REWIND_MOVES hero steps (or to the oldest snapshot / the level
@@ -699,7 +731,8 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.snake_killed.emit(e["cell"])
 			"hero_died":
 				_death_timer = Consts.DEATH_FX_TIME
-				lives -= 1
+				# a boulder (falling on him or the 2 s hold running out) takes every heart: back to the start
+				lives = 0 if e["cause"] == "crushed" else lives - 1
 				lives_changed.emit(lives)
 				if e["cause"] == "water":
 					_world.show_splash(state.hero.cell)
@@ -718,7 +751,7 @@ func _emit(events: Array[Dictionary]) -> void:
 					_death_timer = Consts.DEATH_FX_TIME
 					EventBus.hero_died.emit(state.death_cause)
 			"key_collected":
-				_lock_time = CHEST_LOCK_TIME
+				_lock_time = maxf(CHEST_LOCK_TIME, _world.chest_reward_time())  # the hero lifts the reward
 				_world.show_key_reward(e["cell"], _hud_point(0.556))  # the key slot in the HUD bar
 				key_collected.emit(e["cell"])
 			"exit_locked":
@@ -759,7 +792,7 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.ice_broken.emit(e["cell"])
 			"chest_opened":
 				# The fragments inside reach the HUD through the diamond_collected events that follow.
-				_lock_time = CHEST_LOCK_TIME
+				_lock_time = maxf(CHEST_LOCK_TIME, _world.chest_reward_time())  # the hero lifts the reward
 				if e["diamonds"] > 0:
 					_world.show_fragment_burst(e["cell"], e["diamonds"], _hud_point(0.456))  # the fragment icon in the HUD bar
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
