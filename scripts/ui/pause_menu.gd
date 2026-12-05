@@ -1,21 +1,21 @@
 extends Control
-## Pause menu (Esc during a room): RESUME, RESTART ROOM, SETTINGS, MAIN MENU. Owner: Developer B.
-## Temple stone like the main menu and the login (StoneButton): the dark stone slab with the
-## designer's vines, the title carved in the menu font, the stone buttons with the cyan ring and the
-## crystal shards when selected. main_flow.gd pauses the tree and reacts to the signals; SETTINGS
-## opens the settings panel on top of this menu.
+## Pause menu (Esc during a room): RESUME, SETTINGS, MAIN MENU. Owner: Developer B.
+## Restarting the room is the stone button next to pause in the HUD (and the R key), so it is not
+## in this menu. Temple stone like the main menu and the login (StoneButton): the dark stone slab
+## with the designer's vines, the title carved in the menu font, the stone buttons with the cyan ring
+## and the crystal shards when selected. main_flow.gd pauses the tree and reacts to the signals;
+## SETTINGS opens the settings panel on top of this menu.
 
 signal resume_pressed
-signal restart_pressed
+signal restart_pressed   # no button emits it any more (kept: main_flow still connects it)
 signal title_pressed
 
-const PANEL_SIZE := Vector2(460, 470)
+const PANEL_SIZE := Vector2(460, 390)
 const TITLE_SIZE := 34
 const BUTTON_GAP := 8
 ## Vines and moss on different corners of different slabs, like the main menu.
 const DECOR := [
 	[["vine_corner_a.png", "top_right"]],
-	[],
 	[["vine_corner_b.png", "top_left"]],
 	[["moss_patch.png", "bottom"]],
 ]
@@ -64,7 +64,6 @@ func _build() -> void:
 	box.add_child(gap)
 	var items := [
 		[Texts.t("pause_resume"), resume_pressed.emit],
-		[Texts.t("pause_restart"), restart_pressed.emit],
 		[Texts.t("pause_settings"), open_settings],
 		[Texts.t("pause_main_menu"), title_pressed.emit],
 	]

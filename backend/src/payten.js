@@ -39,6 +39,7 @@ export function buildSessionParams(order, cfg) {
     CUSTOMERPHONE: order.phone,
     RETURNURL: `${cfg.publicBaseUrl}/api/payment/return`,
     SESSIONEXPIRY: "1h",
+    LANGUAGE: cfg.language,
     EXTRA: encodeExtra({ SALE: "YES" }, cfg.extraEncode),
   };
 }
@@ -152,7 +153,9 @@ export async function createSession(order, cfg, fetchImpl = fetch) {
   if (json.responseCode !== "00" || !json.sessionToken) throw new PaytenError(json);
   return {
     sessionToken: json.sessionToken,
-    paymentUrl: `${cfg.hppUrl}/${json.sessionToken}`,
+    // the payment page picks its language from ?lang= (its own flag links use it); LANGUAGE alone
+    // leaves it in Serbian
+    paymentUrl: `${cfg.hppUrl}/${json.sessionToken}?lang=${cfg.language}`,
     response: json,
   };
 }

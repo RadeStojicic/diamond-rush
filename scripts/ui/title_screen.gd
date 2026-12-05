@@ -83,6 +83,7 @@ var _flicker_wait := 0.0
 var _spark_wait := 0.0
 var _sparks: Array[Dictionary] = []   # { sprite, t }
 var _heroes: Array[Dictionary] = []   # { rect, frames, t }
+var _new_hero: TextureRect = null      # the player's hero: wears the selected skin (the old hero never)
 var _logo: TextureRect
 var _logo_ghost: TextureRect
 var _glitch_wait := 5.0
@@ -97,6 +98,7 @@ func _ready() -> void:
 	_final_art = UiKit.menu_art("title_bg.png") != null
 	_build()
 	Texts.language_changed.connect(func(_l: String) -> void: _update_texts())
+	EventBus.skin_changed.connect(_show_skin.unbind(1))   # bought or picked in the shop over the menu
 
 
 func _build() -> void:
@@ -197,6 +199,8 @@ func _build_animated_layers() -> void:
 	_stage.add_child(_crack)
 
 	_add_hero(["new_hero_title_1.png", "new_hero_title_2.png"], NEW_HERO_FEET)
+	_new_hero = _heroes[-1]["rect"] if not _heroes.is_empty() else null
+	_show_skin()
 	_add_hero(["old_hero_title_192.png", "old_hero_title_192_2.png"], OLD_HERO_FEET)
 
 	var logo_tex := UiKit.menu_art("logo_lost_fragment_big.png")
@@ -214,6 +218,12 @@ func _build_animated_layers() -> void:
 	tagline.size = Vector2(STAGE.x, 40)
 	tagline.position = Vector2(0, TAGLINE_Y - 20)
 	_stage.add_child(tagline)
+
+
+## The new hero in the selected skin's colours, like in the room and the shop.
+func _show_skin() -> void:
+	if _new_hero != null:
+		_new_hero.material = Skins.get_hero_material()
 
 
 func _add_hero(files: Array, feet: Vector2) -> void:

@@ -1,6 +1,6 @@
 extends Control
 ## In-room HUD: stone bar at the top (portrait, lives, fragments, key diamond, room gems, compass)
-## and a stone pause button bottom right. Art: assets/ui/hud (cut from
+## and stone restart + pause buttons bottom right (restart = the R key). Art: assets/ui/hud (cut from
 ## assets/_docs/hud/hud_mockup.png). Owner: Developer B.
 ## Short messages (message blocks, the snake's lines, hints) go to the stone tablet at the bottom
 ## (MessageTablet). Lives on a CanvasLayer (screen space), so it does not scroll with the camera.
@@ -21,6 +21,8 @@ const HUD_SCALE := 0.75
 const BAR_TOP := 6.0
 ## Gap between the pause button and the screen corner (screen px).
 const BUTTON_MARGIN := Vector2(18, 14)
+## Gap between the restart button and the pause button (unscaled art px).
+const BUTTON_GAP := 14.0
 const PORTRAIT_POS := Vector2(28, 11)
 const HEART_POS: Array[Vector2] = [Vector2(185, 35), Vector2(253, 35), Vector2(321, 35)]
 const FRAGMENT_ICON_POS := Vector2(537, 31)
@@ -30,7 +32,9 @@ const FRAGMENT_BOX := Rect2(596, 51, 93, 29)
 const KEY_CENTER := Vector2(735.5, 66.5)
 const KEY_SIZE := 68.0
 const GEM_POS: Array[Vector2] = [Vector2(978, 48), Vector2(1020, 48), Vector2(1064, 48)]
-const GEM_FILES: Array[String] = ["gem_green", "gem_blue", "gem_purple"]
+## One gem per room in the room's colour: green jungle, blue ice, yellow tomb (the blue and yellow
+## are made from gem_green by make_room_gems.py, so all three have the same cut).
+const GEM_FILES: Array[String] = ["gem_green", "gem_room_blue", "gem_room_yellow"]
 const NEEDLE_POS := Vector2(1160, 40)
 ## Seconds from key_collected until the diamond's flight reaches the bar (lift + hold + flight).
 const KEY_ARRIVAL := 1.9
@@ -53,6 +57,7 @@ var level: Node = null:  # LevelController (LevelAPI, contract 7.4); set by main
 var _top: Control
 var _bar: TextureRect   # bar.png; its painted fragment crystal is recoloured per room
 var _portrait: TextureRect
+var _portrait_art: Texture2D   # portrait.png as drawn; the portrait shows it in the hero's skin
 var _hearts: Array[TextureRect] = []
 var _hearts_empty: Array[TextureRect] = []
 var _fragment_icon: TextureRect
@@ -65,6 +70,7 @@ var _gems: Array[TextureRect] = []
 var _needle: TextureRect
 var _buttons: Control
 var _pause_button: TextureButton
+var _restart_button: TextureButton
 var _room_banner: Label
 var _notice: Label
 var _notice_tween: Tween
@@ -107,6 +113,7 @@ func _ready() -> void:
 	add_child(_tablet)
 
 	EventBus.room_loaded.connect(_on_room_loaded)
+	EventBus.skin_changed.connect(_show_skin.unbind(1))
 	EventBus.message_shown.connect(func(id: String) -> void: show_message(Texts.t(id), &"note", "msg_" + id))
 	# stepping off a message block closes its text soon (MESSAGE_LINGER s)
 	EventBus.message_left.connect(func(id: String) -> void: _tablet.dismiss("msg_" + id, MESSAGE_LINGER))
@@ -127,6 +134,19 @@ func _process(delta: float) -> void:
 	_animate_gems()
 	_animate_key()
 	_animate_fragments()
+
+
+## The portrait in the selected skin's colours (inside its ring), like the hero in the room.
+func _show_skin() -> void:
+	if _portrait != null:
+		_portrait.texture = Skins.recolor(_portrait_art, PortraitFaces.FRAME_CENTER, PortraitFaces.FRAME_INNER)
+
+
+## While the welcome / controls window is open (main_flow.gd): the restart and pause buttons and the
+## room name would sit on the window, so they wait hidden until it closes.
+func set_tutorial_open(open: bool) -> void:
+	_buttons.visible = not open
+	_room_banner.visible = not open
 
 
 ## Short centred message that fades out (exit open, missing level, ...).
@@ -356,6 +376,8 @@ func _build_bar() -> void:
 	_bar = _art("bar", Vector2.ZERO)
 	_top.add_child(_bar)
 	_portrait = _art("portrait", PORTRAIT_POS)
+	_portrait_art = _portrait.texture
+	_show_skin()
 	_top.add_child(_portrait)
 	for i in HEART_POS.size():
 		var empty := _art("heart_empty_%d" % (i + 1), HEART_POS[i])
@@ -414,6 +436,23 @@ func _build_buttons() -> void:
 		Input.parse_input_event(release))
 	# in the corner (unscaled px, from the corner)
 	_pause_button.position = -BUTTON_MARGIN / HUD_SCALE - _pause_button.size
+	# restart the room (same as the R key) just left of it
+	_restart_button = _button(corner, "button_restart", func() -> void:
+		_press_anim(_restart_button)
+		_send_action(&"restart_room"))
+	_restart_button.position = _pause_button.position - Vector2(_restart_button.size.x + BUTTON_GAP, 0) \
+		+ Vector2(0, _pause_button.size.y - _restart_button.size.y)
+
+
+## The button does what its key does: a press and a release of `action`.
+func _send_action(action: StringName) -> void:
+	var press := InputEventAction.new()
+	press.action = action
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := InputEventAction.new()
+	release.action = action
+	Input.parse_input_event(release)
 
 
 func _art(file: String, pos: Vector2) -> TextureRect:
