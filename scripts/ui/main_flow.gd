@@ -1,7 +1,7 @@
 extends Node
 ## Root of the game (main.tscn): the game-flow state machine. Owner: Developer B.
 ##   TITLE (title, main menu) -> ROOM (room1 .. room3, "room complete" panel between rooms)
-##   -> ENDING -> TITLE (the CREDITS roll is switched off for now; _show_credits still works)
+##   -> ENDING -> CREDITS ("THE END", then the roll) -> TITLE. The menu's CREDITS plaque opens the roll too.
 ## NEW GAME starts room1 (the story intro scene comes later); CONTINUE starts the saved room.
 ## Both play the level's camera fly-over. The run is saved when a room starts and is completed.
 ## The level is Developer A's level.tscn, used only through the LevelAPI (contract 7.4).
@@ -73,6 +73,7 @@ func _show_title() -> void:
 	title.continue_pressed.connect(_on_continue)
 	title.shop_pressed.connect(open_shop)
 	title.quit_pressed.connect(func() -> void: get_tree().quit())
+	title.credits_pressed.connect(func() -> void: _with_fade(_show_credits.bind(false)))
 	_set_screen(title)
 
 
@@ -212,14 +213,17 @@ func _show_ending() -> void:
 	_set_input(false)
 	Audio.play_music(&"ending")
 	var ending := ENDING_SCENE.instantiate()
-	ending.finished.connect(func() -> void: _with_fade(_show_title))  # no credits roll for now (_show_credits kept)
+	ending.finished.connect(func() -> void: _with_fade(_show_credits.bind(true)))   # "THE END", then the roll
 	_set_screen(ending)
 
 
-func _show_credits() -> void:
+## The credits roll; `after_ending`: "THE END" first and no skipping in the first seconds.
+func _show_credits(after_ending: bool = false) -> void:
 	state = State.CREDITS
-	Audio.play_music(&"credits")
+	_hud.hide()
+	Audio.play_music(&"title")   # the menu theme, which then simply goes on in the menu
 	var credits := CREDITS_SCENE.instantiate()
+	credits.from_ending = after_ending
 	credits.finished.connect(func() -> void: _with_fade(_show_title))
 	_set_screen(credits)
 
