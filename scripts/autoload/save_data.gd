@@ -26,6 +26,8 @@ var player_name: String = ""
 ## The run in progress, {room, fragments, has_key_diamond, lives, room_state}; empty = no
 ## saved game (CONTINUE is disabled). Written when a room starts and when it is completed.
 var progress: Dictionary = {}
+## The ending the player got last ("overwrite" / "restore"; "" = not finished yet). Kept by NEW GAME.
+var last_ending: String = ""
 
 
 func _ready() -> void:
@@ -48,6 +50,7 @@ func load_save() -> void:
 	language = str(data.get("language", "sr"))
 	email = str(data.get("email", ""))
 	player_name = str(data.get("player_name", ""))
+	last_ending = str(data.get("last_ending", ""))
 	var p: Variant = data.get("progress", {})
 	progress = p if p is Dictionary and str((p as Dictionary).get("room", "")) != "" else {}
 	if not owned_skins.has(selected_skin):
@@ -76,6 +79,7 @@ func save() -> void:
 		"email": email,
 		"player_name": player_name,
 		"progress": progress,
+		"last_ending": last_ending,
 	}, "\t"))
 
 
@@ -124,6 +128,11 @@ func _switch_player(id: String) -> void:
 	selected_skin = "default"
 	save()
 	account_changed.emit()
+
+
+func set_last_ending(which: String) -> void:
+	last_ending = which
+	save()
 
 
 func has_skin(skin_id: String) -> bool:

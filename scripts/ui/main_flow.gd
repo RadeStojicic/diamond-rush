@@ -8,7 +8,7 @@ extends Node
 ## Until A's level is merged (Sync 1) level.tscn is an empty stub: the flow still runs and
 ## F8 (debug builds) finishes the current room.
 
-enum State { TITLE, ROOM, ENDING, CREDITS }
+enum State { TITLE, ROOM, ENDING, CREDITS, INTRO }
 
 const TITLE_SCENE: PackedScene = preload("res://scenes/ui/title.tscn")
 const PAUSE_SCENE: PackedScene = preload("res://scenes/ui/pause.tscn")
@@ -65,8 +65,26 @@ func _show_title() -> void:
 
 
 ## NEW GAME: forget the saved run and start room1.
+## NEW GAME: the intro film (assets/story/videos/start), then room 1.
 func _on_new_game() -> void:
 	SaveData.clear_progress()
+	await _with_fade(_show_intro)
+
+
+func _show_intro() -> void:
+	state = State.INTRO
+	_hud.hide()
+	Audio.stop_music(0.5)
+	var film := Film.create(Film.INTRO)
+	film.finished.connect(_on_intro_finished)
+	_set_screen(film)
+
+
+func _on_intro_finished() -> void:
+	while _busy:   # a missing film ends while the fade into it still runs
+		await get_tree().process_frame
+	if state != State.INTRO:
+		return
 	await _with_fade(func() -> void:
 		_set_screen(null)
 		_enter_room(Consts.ROOMS[0]))
@@ -106,7 +124,10 @@ func _on_room_completed(completed_id: String) -> void:
 	var next := next_room(completed_id)
 	var got := _room_result()
 	if next.is_empty():
+		# the last room (the third diamond is in place): straight into the ending film, no panel
 		SaveData.clear_progress()   # the game is finished
+		await _with_fade(_show_ending)
+		return
 	else:
 		SaveData.save_progress(next, got["fragments"], got["key"])
 		if bool(level.get("old_hero_thawed")):
