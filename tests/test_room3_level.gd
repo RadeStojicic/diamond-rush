@@ -91,7 +91,6 @@ func test_a_closed_door_says_what_it_needs() -> void:
 	assert_eq(shown.size(), 1, "one hint")
 	assert_true(shown[0].contains("sealed") or shown[0] == "r3_door_sealed", "sealed: no plates pressed, got %s" % [shown])
 	level._door_hint_cooldown = 0.0
-	level.state.plates_latched[Vector2i(8, 15)] = true
 	level.state.plates_latched[Vector2i(14, 14)] = true
 	level.run_tick(SimInput.new())
 	level.run_tick(SimInput.new(Vector2i.UP, Vector2i.UP))

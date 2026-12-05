@@ -375,7 +375,7 @@ static func _apply_json(state: SimState, json_text: String, source: String) -> S
 		if not error.is_empty():
 			return error
 
-	for key: String in ["doors", "mirage", "follower", "trap"]:
+	for key: String in ["doors", "follower", "trap"]:
 		if data.has(key):
 			var room3_error := _read_room3(state, key, data[key], "%s: %s" % [source, key])
 			if not room3_error.is_empty():
@@ -511,7 +511,6 @@ static func _read_friend(state: SimState, friend: Variant, where: String) -> Str
 
 ## Room 3 blocks (README_LEVEL3):
 ##   "doors":    [{ "x", "y", "plates": [{ "x", "y" }, ...], "fragments": n }]  ('M' cells, 'W' plates)
-##   "mirage":   { "delay": ticks, "x", "y", "w", "h" }   (the zone it shows and presses plates in)
 ##   "follower": { "x", "y" }                             (the old hero's start)
 ##   "trap":     { "x", "y", "w", "h", "door": { "x", "y" }, "ticks": n }   (the spiked-wall floor)
 static func _read_room3(state: SimState, key: String, value: Variant, where: String) -> String:
@@ -547,15 +546,6 @@ static func _read_room3(state: SimState, key: String, value: Variant, where: Str
 				if not _is_whole_number(fragments) or int(fragments) < 0 or int(fragments) > state.diamonds_total:
 					return "%s.fragments: must be 0..%d" % [at, state.diamonds_total]
 				state.sun_doors.append({ "cell": cell, "plates": plates, "fragments": int(fragments) })
-		"mirage":
-			var zone_or_error: Variant = _read_rect_in(state, value, where)
-			if zone_or_error is String:
-				return zone_or_error
-			var delay: Variant = (value as Dictionary).get("delay")
-			if not _is_whole_number(delay) or int(delay) < 1:
-				return "%s.delay: must be a whole number of ticks >= 1" % where
-			state.mirage_zone = zone_or_error
-			state.mirage_delay = int(delay)
 		"follower":
 			var cell_or_error: Variant = _read_cell(value if value is Dictionary else {}, where)
 			if cell_or_error is String:

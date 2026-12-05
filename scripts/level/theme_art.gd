@@ -11,7 +11,7 @@ extends RefCounted
 ## objects (ice_boulder, ice_chest_*, fragment_ice_*, thin_ice, icicle, ice_bat_*) live in the theme folder.
 ## Room 3 (tomb, README_LEVEL3 section 7): tomb_sand is the sand, tomb_wall_top_* square tops,
 ## tomb_wall_glyph_1 / tomb_wall_paint_* rarer wall pictures, cacti, scorpions, sun plates, stone
-## doors, the altar gate, spiked walls, the mirage, fragment_green_*. The old hero following in room 3
+## doors, the altar gate, spiked walls, fragment_green_*. The old hero following in room 3
 ## uses the room 2 ending art (OLD_HERO_ART), so he looks the same as after the thaw.
 
 const SOURCE := 96
@@ -145,7 +145,6 @@ var exit_closed: Texture2D                    # an exit gate inside the level (t
 var spike_face_left: Texture2D                # the right wall's face (spikes point left)
 var spike_face_right: Texture2D
 var spike_body: Texture2D
-var mirage_frames: Array[Texture2D] = []
 var old_hero_idle: Array[Texture2D] = []
 var old_hero_walk: Array[Texture2D] = []
 ## Pictures of the room's "look" decorations by name (tomb_altar_2x2, anubis_tile, ...).
@@ -356,7 +355,6 @@ func _build(p_theme: String) -> void:
 	spike_face_left = _theme_texture("spike_wall_face_left")
 	spike_face_right = _theme_texture("spike_wall_face_right")
 	spike_body = _theme_texture("spike_wall_body")
-	mirage_frames = _theme_frames(["mirage_hero_1", "mirage_hero_2"])
 	# the same small grey old hero as after the thaw in room 2 (OldHeroThaw.ART)
 	old_hero_idle = _frames_in(OLD_HERO_ART, ["old_hero_grey_idle_1", "old_hero_grey_idle_2"])
 	old_hero_walk = _frames_in(OLD_HERO_ART, ["old_hero_grey_walk_1", "old_hero_grey_walk_2", "old_hero_grey_walk_3", "old_hero_grey_walk_4"])

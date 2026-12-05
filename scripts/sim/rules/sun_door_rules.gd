@@ -2,14 +2,14 @@ class_name SunDoorRules
 extends RefCounted
 ## Room 3 sun plates ('W') and stone doors ('M'), level JSON "doors" (README_LEVEL3 section 4).
 ##
-## - A plate is pressed by the hero, the mirage or a boulder; never by scorpions or the old hero.
+## - A plate is pressed by the hero or a boulder; never by scorpions or the old hero.
 ## - A boulder that comes to rest on a plate keeps it pressed for good (plates_latched). One only
 ##   rolling over it (pushed on in the same tick) does not.
 ## - A door is open while every one of its plates is pressed and the hero has the door's
 ##   `fragments`; a slammed door (SpikeWallRules) stays shut for good.
 ## - A closed door is solid (Terrain.SUN_DOOR). It does not close on a boulder standing in it; if it
 ##   closes on the hero he is pushed back to the cell he came from.
-## Runs after the hero, the mirage and gravity, so it sees where everything is at the end of the tick.
+## Runs after the hero and gravity, so it sees where everything is at the end of the tick.
 ## Events: sun_plate_pressed, sun_plate_released, sun_door_opened, sun_door_closed (all with cell).
 
 
@@ -20,7 +20,7 @@ static func tick(state: SimState, events: Array[Dictionary]) -> void:
 		var obj := state.object_at(plate)
 		if obj != null and obj.kind == SimTypes.Kind.BOULDER and obj.progress == 0:
 			state.plates_latched[plate] = true
-		var now := state.plates_latched.has(plate) or state.hero.cell == plate or state.mirage_cell == plate
+		var now := state.plates_latched.has(plate) or state.hero.cell == plate
 		if now != state.plates_pressed.has(plate):
 			if now:
 				state.plates_pressed[plate] = true

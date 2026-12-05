@@ -128,7 +128,7 @@ var _plate_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _checkpoint_sprites: Array[Sprite2D] = []
 var _checkpoint_textures: Array[Texture2D] = []  # [inactive, active]
 ## Room 3: the level JSON "look" block (decor, sunbeams, pyramid outline, cave tint, background),
-## its node, the spiked walls, the old hero and the mirage, sun plate and in-level exit sprites.
+## its node, the spiked walls, the old hero, sun plate and in-level exit sprites.
 var _look_data: Dictionary = {}
 var _look: Node2D = null
 ## Room 3's sunbeams: under the objects, so they light the floor and do not wash out a cactus.
@@ -154,8 +154,8 @@ func _ready() -> void:
 	_friend.name = "Friend"
 	add_child(_friend)
 	move_child(_friend, _hero.get_index())
-	# room 3: spiked walls over the swallowed columns, the tomb look over the level, the old hero and
-	# the mirage just behind the hero
+	# room 3: spiked walls over the swallowed columns, the tomb look over the level, the old hero
+	# just behind the hero
 	_floor_sprites = Node2D.new()
 	_floor_sprites.name = "FloorSprites"
 	add_child(_floor_sprites)

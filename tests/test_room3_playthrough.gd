@@ -2,7 +2,7 @@ extends TestCase
 ## Plays levels/room3 (the pyramid tomb) from the start through gate Z with the real Sim, without
 ## losing a heart, following the guide's intended solution (README_LEVEL3 section 3):
 ## floor 1 cactus and the boulder on the scorpion, floor 2 three boulders and plate q, floor 3
-## boulder on t and the mirage on r, three cave fragments, floor 4 the closing walls.
+## boulder on t, three cave fragments, floor 4 the closing walls.
 ## A small bot walks to waypoints by shortest path (BFS; sand counts as walkable) and near a
 ## scorpion first plays each move on a copy of the state and only takes one that stays safe.
 ## The puzzles are scripted moves. If the level changes, update the route; if this test fails, the
@@ -80,9 +80,7 @@ func _play() -> void:
 	_go(Vector2i(34, 12))
 	if _error.is_empty():
 		assert_true(_s.diamonds_collected >= 15, "15 fragments before floor 4, got %d" % _s.diamonds_collected)
-	# the mirage: stand on r, then run to F; it opens while the mirage stands on r
-	_go(Vector2i(8, 15))
-	_wait(40)
+	# door F: the boulder on t and 15 fragments
 	_go(Vector2i(24, 11))
 	_go(Vector2i(24, 9))
 	_expect_event("trap_started")
