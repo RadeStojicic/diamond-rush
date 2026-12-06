@@ -21,6 +21,15 @@ var _login_panel: LoginPanel = null
 var _back: Button
 var _waiting: Control
 var _waiting_label: Label
+var _qr: TextureRect   # pay by link: the payment page as a QR code, for a phone
+var _qr_hint: Label
+var _waiting_hint: Label
+var _method: Control   # how to pay: QR code (phone) or the browser (standard)
+var _method_qr: Button
+var _method_browser: Button
+var _method_back: Button
+var _method_skin := ""
+var _by_qr := false    # the purchase running is paid by QR code
 var _reopen: Button
 var _cancel: Button
 
@@ -101,6 +110,7 @@ func _build_ui() -> void:
 	root.add_child(_back)
 
 	_build_waiting_overlay()
+	_build_method_overlay()
 	_link_focus()
 
 
@@ -131,13 +141,19 @@ func open_login() -> void:
 
 
 func has_popup() -> bool:
-	return _login_panel != null and is_instance_valid(_login_panel)
+	return (_login_panel != null and is_instance_valid(_login_panel)) or (_method != null and _method.visible)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _method != null and _method.visible and (event.is_action_pressed(&"pause") or event.is_action_pressed(&"ui_cancel")):
+		get_viewport().set_input_as_handled()
+		_close_method()
 
 
 func _build_waiting_overlay() -> void:
 	_waiting = UiKit.backdrop(Color(0, 0, 0, 0.6))   # also blocks clicks on the cards behind
 	add_child(_waiting)
-	var panel := UiKit.menu_panel(Vector2(680, 280))
+	var panel := UiKit.menu_panel(Vector2(700, 540))
 	_waiting.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -153,14 +169,25 @@ func _build_waiting_overlay() -> void:
 	var hint := UiKit.menu_label(Texts.t("shop_waiting_hint"), 15)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
+	_waiting_hint = hint
+	# pay by link: scan the code to pay on a phone instead of the browser on this PC
+	_qr = TextureRect.new()
+	_qr.custom_minimum_size = Vector2(220, 220)
+	_qr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_qr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_qr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # sharp modules, easy to scan
+	_qr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(_qr)
+	_qr_hint = UiKit.menu_label(Texts.t("shop_qr_hint"), 15)
+	box.add_child(_qr_hint)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 20)
 	box.add_child(buttons)
-	_reopen = UiKit.menu_button(Texts.t("shop_reopen").to_upper(), ShopService.reopen_payment_page, Vector2(230, 50))
+	_reopen = UiKit.menu_button(Texts.t("shop_reopen").to_upper(), _open_in_browser, Vector2(260, 50))
 	buttons.add_child(_reopen)
-	_cancel = UiKit.menu_button(Texts.t("shop_cancel").to_upper(), ShopService.cancel, Vector2(230, 50))
+	_cancel = UiKit.menu_button(Texts.t("shop_cancel").to_upper(), ShopService.cancel, Vector2(260, 50))
 	buttons.add_child(_cancel)
 	_reopen.focus_neighbor_right = _reopen.get_path_to(_cancel)
 	_reopen.focus_neighbor_left = _reopen.get_path_to(_cancel)
@@ -173,13 +200,41 @@ func _build_waiting_overlay() -> void:
 	_waiting.hide()
 
 
+## Waiting for the payment. Paid by QR code: the code to scan (and a button to open the page in
+## the browser after all); the standard way: the page is open in the browser.
 func _show_waiting(show_it: bool) -> void:
-	_waiting_label.text = Texts.t("shop_waiting")
+	_waiting_label.text = Texts.t("shop_qr_title" if _by_qr else "shop_waiting")
+	_reopen.text = Texts.t("shop_open_browser" if _by_qr else "shop_reopen").to_upper()
 	_waiting.visible = show_it
+	_qr.texture = null
+	_qr.visible = false
+	_qr_hint.visible = false
 	if show_it:
 		_cancel.grab_focus.call_deferred()
+		if _by_qr:
+			_load_qr()
 	else:
 		_link_focus()
+
+
+## The waiting overlay's first button: open the payment page in this PC's browser (again).
+func _open_in_browser() -> void:
+	if _by_qr:
+		_by_qr = false   # switched to the standard way: the code goes, the page opens
+		_show_waiting(true)
+	ShopService.reopen_payment_page()
+
+
+## The payment page as a QR code (pay by link), once the backend has made it.
+func _load_qr() -> void:
+	var tex := await ShopService.fetch_payment_qr()
+	if tex == null or not is_instance_valid(_qr) or not _waiting.visible:
+		return
+	if not _by_qr:
+		return
+	_qr.texture = tex
+	_qr.visible = true
+	_qr_hint.visible = false   # the title already says to scan it
 
 
 ## Keyboard: left / right between the card buttons, up / down through cards, fields and BACK.
@@ -281,13 +336,53 @@ func _make_card(skin_id: String, info: Dictionary) -> Control:
 	return card
 
 
+## BUY: first how to pay (QR code on a phone, or the browser here), then the purchase.
 func _on_buy_pressed(skin_id: String) -> void:
 	if not SaveData.is_logged_in():
 		open_login()
 		return
+	_method_skin = skin_id
+	_method.show()
+	_method_qr.grab_focus.call_deferred()
+
+
+func _build_method_overlay() -> void:
+	_method = UiKit.backdrop(Color(0, 0, 0, 0.6))
+	add_child(_method)
+	var panel := UiKit.menu_panel(Vector2(620, 330))
+	_method.add_child(panel)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+	box.add_child(UiKit.menu_label(Texts.t("shop_method_title"), 24, UiKit.ACCENT))
+	var size := Vector2(380, 54)
+	_method_qr = UiKit.menu_button(Texts.t("shop_method_qr").to_upper(), func() -> void: _choose_method(true), size)
+	_method_browser = UiKit.menu_button(Texts.t("shop_method_browser").to_upper(), func() -> void: _choose_method(false), size)
+	_method_back = UiKit.menu_button(Texts.t("shop_back").to_upper(), _close_method, size)
+	for b: Button in [_method_qr, _method_browser, _method_back]:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(b)
+	UiKit.link_focus([_method_qr, _method_browser, _method_back], true, false)
+	_method.hide()
+
+
+func _close_method() -> void:
+	_method.hide()
+	_link_focus()
+
+
+func _choose_method(by_qr: bool) -> void:
+	_method.hide()
+	_start_buy(_method_skin, by_qr)
+
+
+func _start_buy(skin_id: String, by_qr: bool) -> void:
+	_by_qr = by_qr
 	_set_status("")
 	_show_waiting(true)
-	var r: Dictionary = await ShopService.buy(skin_id)
+	var r: Dictionary = await ShopService.buy(skin_id, not by_qr)
 	if r.ok:
 		return   # waiting overlay stays until purchase_state_changed
 	_show_waiting(false)

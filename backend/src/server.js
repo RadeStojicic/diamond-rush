@@ -1,9 +1,11 @@
-// Express server: catalog, purchase (Payten hosted payment page), return URL, purchase status, entitlements.
+// Express server: catalog, purchase (Payten hosted payment page), return URL, purchase status, entitlements,
+// and a QR code of the payment link (pay by link: scan it with a phone to pay there).
 // The game never decides that something is paid: the server confirms every payment with QUERYTRANSACTION.
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import express from "express";
+import QRCode from "qrcode";
 import { loadConfig, missingCredentials } from "./config.js";
 import { SKINS, CURRENCY } from "./catalog.js";
 import { Store } from "./store.js";
@@ -133,6 +135,7 @@ export function createApp({
     });
     try {
       const { paymentUrl } = await payten.createSession({ ...order, email, name, phone: "0600000000" }, cfg);
+      store.updateOrder(order.id, { paymentUrl }); // for the QR code (pay by link)
       console.log(`[purchase] ${order.id} ${playerId} ${skinId} ${order.amount} ${CURRENCY}`);
       res.json({ orderId: order.id, paymentUrl });
     } catch (err) {
@@ -182,6 +185,22 @@ export function createApp({
       order = await verifyOrder(order);
     }
     res.json(publicOrder(order));
+  });
+
+  // Pay by link: the order's payment page as a QR code. Scanned with a phone it opens the same Payten
+  // page (the session lasts 1 h); the payment is confirmed as always, with QUERYTRANSACTION.
+  // Only while the order waits for its payment.
+  app.get("/api/purchase/:orderId/qr.png", async (req, res) => {
+    const order = store.getOrder(req.params.orderId);
+    if (!order || !order.paymentUrl) return res.status(404).json({ error: "unknown_order" });
+    if (order.status !== "PENDING") return res.status(410).json({ error: "not_pending" });
+    try {
+      const png = await QRCode.toBuffer(order.paymentUrl, { type: "png", width: 360, margin: 2, errorCorrectionLevel: "M" });
+      res.set("Cache-Control", "no-store").type("png").send(png);
+    } catch (err) {
+      console.error(`[qr] ${order.id}: ${err.message}`);
+      res.status(500).json({ error: "qr_failed" });
+    }
   });
 
   app.get("/api/entitlements/:playerId", (req, res) => {
