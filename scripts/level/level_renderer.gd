@@ -29,6 +29,10 @@ const BIG_DIAMOND_OFFSET := Vector2(-0.5, -1.0) * Consts.TILE
 ## A boulder of radius TILE/2 turns this many radians per level pixel it moves sideways.
 const ROLL_RADIANS_PER_PX := 2.0 / Consts.TILE
 const SQUASHED_TIME := 1.5
+## A boulder shattering on the shield: rock chunks, how long they fly, how fast they fall (px/s²).
+const SHIELD_CHUNKS := 14
+const SHIELD_CHUNK_TIME := 0.7
+const SHIELD_CHUNK_GRAVITY := 900.0
 ## One frame of the snake's and the scorpion's squash animation: twice as fast as the designer's
 ## GIFs (0.14 / 0.13 s), a quick death.
 const SQUASH_FRAME := 0.07
@@ -378,6 +382,46 @@ func show_squashed_snake(cell: Vector2i, facing_left := false) -> void:
 	tween.tween_interval(SQUASHED_TIME * 0.6)
 	tween.tween_property(sprite, "modulate:a", 0.0, SQUASHED_TIME * 0.4)
 	tween.tween_callback(sprite.queue_free)
+
+
+## One-off: a boulder shatters on the hero's shield (shield_saved): rock chunks fly off and fall,
+## dust, and a blue ring flashes round the hero.
+func show_shield_block(boulder_cell: Vector2i, hero_cell: Vector2i) -> void:
+	var at := (Vector2(boulder_cell) + Vector2(0.5, 0.75)) * Consts.TILE
+	for i in SHIELD_CHUNKS:
+		var chunk := Polygon2D.new()
+		var r := randf_range(4.0, 9.0)
+		var points := PackedVector2Array()
+		for k in 6:
+			points.append(Vector2.from_angle(TAU * k / 6.0 + randf_range(-0.3, 0.3)) * r * randf_range(0.6, 1.0))
+		chunk.polygon = points
+		chunk.color = Color(0.42, 0.39, 0.35).lerp(Color(0.66, 0.62, 0.55), randf())
+		chunk.position = at + Vector2(randf_range(-14, 14), randf_range(-10, 6))
+		_overlay.add_child(chunk)   # over the hero and the boulders
+		var start := chunk.position
+		var vel := Vector2(randf_range(-170, 170), randf_range(-240, -90))
+		var spin := randf_range(-8.0, 8.0)
+		var tween := chunk.create_tween()
+		tween.tween_method(func(t: float) -> void:
+			chunk.position = start + vel * t + Vector2(0, 0.5 * SHIELD_CHUNK_GRAVITY * t * t)
+			chunk.rotation = spin * t, 0.0, SHIELD_CHUNK_TIME, SHIELD_CHUNK_TIME)
+		tween.parallel().tween_property(chunk, "modulate:a", 0.0, SHIELD_CHUNK_TIME * 0.5).set_delay(SHIELD_CHUNK_TIME * 0.5)
+		tween.tween_callback(chunk.queue_free)
+	_dust(at, 20)
+	var ring := Line2D.new()
+	ring.width = 5.0
+	ring.default_color = Color(0.56, 0.84, 1.0, 0.95)
+	var circle := PackedVector2Array()
+	for k in 33:
+		circle.append(Vector2.from_angle(TAU * k / 32.0) * Consts.TILE * 0.62)
+	ring.points = circle
+	ring.position = (Vector2(hero_cell) + Vector2(0.5, 0.5)) * Consts.TILE
+	ring.scale = Vector2.ONE * 0.7
+	_overlay.add_child(ring)
+	var flash := ring.create_tween().set_parallel(true)
+	flash.tween_property(ring, "scale", Vector2.ONE * 1.5, 0.45).set_ease(Tween.EASE_OUT)
+	flash.tween_property(ring, "modulate:a", 0.0, 0.45)
+	flash.chain().tween_callback(ring.queue_free)
 
 
 ## One-off: small ice shards burst from a cell and fade (thin ice broken, icicle shattered, bat

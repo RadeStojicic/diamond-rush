@@ -109,6 +109,9 @@ var plates: Dictionary[Vector2i, int] = {}
 var completed: bool = false
 ## The hero died this tick; the sim is frozen until the controller rewinds.
 var hero_dead: bool = false
+## The shield round the hearts (a heart chest found with every heart full; the controller sets it
+## from its lives before each tick): a boulder that would crush the hero shatters on it instead.
+var shield: bool = false
 var death_cause: String = ""
 ## Requested chamber rotation (RotationRules): chamber index or -1 = none.
 var rot_chamber: int = -1
@@ -308,6 +311,7 @@ func duplicate_deep() -> SimState:
 	copy.exit_open = exit_open
 	copy.completed = completed
 	copy.hero_dead = hero_dead
+	copy.shield = shield
 	copy.death_cause = death_cause
 	copy.rot_chamber = rot_chamber
 	copy.rot_clockwise = rot_clockwise
