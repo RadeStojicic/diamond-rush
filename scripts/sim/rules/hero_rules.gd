@@ -130,19 +130,24 @@ static func tick(state: SimState, input: SimInput, events: Array[Dictionary]) ->
 
 
 ## One tick of pushing against a boulder (Plan A 3.2). Horizontal only; the cell behind it must be
-## open for objects and the boulder at rest. The charge counts down while pushing and the boulder
-## moves on the PUSH_CHARGE_TICKS-th attempt in a row; it stays empty while the key is held,
-## so the next pushes need no wait. Boulder and hero move in the same tick.
+## open for objects (or hold an enemy, see below) and the boulder at rest. The charge counts down
+## while pushing and the boulder moves on the PUSH_CHARGE_TICKS-th attempt in a row; it stays empty
+## while the key is held, so the next pushes need no wait. Boulder and hero move in the same tick.
+## A snake, an ice bat or a scorpion behind the boulder is crushed by the push, as by a falling
+## boulder (same events), and the boulder slides into its cell. A cactus is not an enemy: it stays.
 static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, events: Array[Dictionary]) -> void:
 	var hero := state.hero
 	var behind := boulder.cell + dir
-	if dir.y != 0 or boulder.progress > 0 or not GravityRules.is_open(state, behind):
+	var enemy := _pushed_onto_enemy(state, behind)
+	if dir.y != 0 or boulder.progress > 0 or (enemy == null and not GravityRules.is_open(state, behind)):
 		hero.push_charge = C.PUSH_CHARGE_TICKS
 		return
 	hero.push_charge = maxi(hero.push_charge - 1, 0)
 	hero.pushing = true  # shows the push animation while charging
 	if hero.push_charge > 0:
 		return
+	if enemy != null:
+		crush_enemy(state, enemy, dir, events)
 	var from := boulder.cell
 	state.move_object(boulder, behind)
 	boulder.dir = dir
@@ -154,6 +159,31 @@ static func _push_attempt(state: SimState, boulder: SimObject, dir: Vector2i, ev
 	events.append({ "type": "boulder_pushed", "from": from, "to": behind })
 	_start_step(state, from, dir, events)
 	hero.pushing = true
+
+
+## The enemy a pushed boulder would crush at `cell`: a snake, an ice bat or a scorpion standing on
+## open ground there (not one in a wall gap the boulder could not enter anyway). Null otherwise.
+static func _pushed_onto_enemy(state: SimState, cell: Vector2i) -> SimObject:
+	var obj := state.object_at(cell)
+	if obj == null or not (obj.kind in [SimTypes.Kind.SNAKE, SimTypes.Kind.BAT, SimTypes.Kind.SCORPION]):
+		return null
+	# the same ground a boulder may slide onto (GravityRules.is_open), only with the enemy on it
+	var ground_ok := state.get_terrain(cell) == SimTypes.Terrain.NONE and state.get_floor(cell) != SimTypes.Floor.EXIT
+	return obj if ground_ok else null
+
+
+## Removes an enemy crushed by a boulder (falling: `dir` DOWN, pushed: the push direction) with its
+## death event; "dir" (where the hit came from) and "left" (which way it faced) are for the effect.
+static func crush_enemy(state: SimState, enemy: SimObject, dir: Vector2i, events: Array[Dictionary]) -> void:
+	match enemy.kind:
+		SimTypes.Kind.BAT:
+			BatRules.kill(state, enemy, events)
+		SimTypes.Kind.SCORPION:
+			state.remove_object(enemy)
+			events.append({ "type": "scorpion_killed", "cell": enemy.cell, "left": enemy.dir.x < 0, "dir": dir })
+		_:
+			state.remove_object(enemy)
+			events.append({ "type": "snake_killed", "cell": enemy.cell, "left": enemy.dir.x < 0, "dir": dir })
 
 
 ## Whether the hero may step into `cell`: not a wall, not a closed exit, and no object except a

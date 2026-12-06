@@ -77,9 +77,7 @@ func test_cannot_push_into_walls_objects_vines_or_the_exit() -> void:
 		_hold(s, R, 40)
 		assert_eq(_kind_at(s, Vector2i(2, 1)), BOULDER, "blocked by '%s'" % behind)
 		assert_eq(s.hero.cell, Vector2i(1, 1), "hero stays ('%s')" % behind)
-	var boxed := _state("#####\n#POE#\n#####")  # snake boxed in between the boulder and the wall
-	_hold(boxed, R, 40)
-	assert_eq(_kind_at(boxed, Vector2i(2, 1)), BOULDER, "blocked by a snake")
+	# a snake no longer blocks a push: it is crushed (test_a_pushed_boulder_crushes_a_snake_a_bat_and_a_scorpion)
 
 
 func test_ice_blocks_and_cannot_be_pushed() -> void:
@@ -121,3 +119,22 @@ func test_push_animation_while_charging_and_pushing() -> void:
 	assert_eq(LevelRenderer.hero_animation(s.hero), &"push", "pushing")
 	_hold(s, Vector2i.ZERO, Consts.STEP_TICKS + 1, false)
 	assert_eq(LevelRenderer.hero_animation(s.hero), &"idle", "idle again")
+
+
+## A pushed boulder crushes an enemy behind it (snake, ice bat, scorpion) like a falling one does,
+## and slides into its cell. Each enemy is boxed in, so it waits there while the hero charges.
+func test_a_pushed_boulder_crushes_a_snake_a_bat_and_a_scorpion() -> void:
+	for c in [["E", "snake_killed"], ["A", "bat_killed"], ["Y", "scorpion_killed"]]:
+		var s := _state("#####\n#PO%s#\n#####" % c[0])
+		var events := _hold(s, R, CHARGE)
+		assert_eq(_kind_at(s, Vector2i(3, 1)), BOULDER, "%s: the boulder slides into its cell" % c[0])
+		assert_eq(s.hero.cell, Vector2i(2, 1), "%s: the hero follows the boulder" % c[0])
+		assert_true(events.any(func(e: Dictionary) -> bool: return e["type"] == c[1] and e["cell"] == Vector2i(3, 1)), "%s: %s" % [c[0], c[1]])
+		assert_true(not s.hero_dead, "%s: the hero is fine" % c[0])
+
+
+func test_a_cactus_still_blocks_a_push() -> void:
+	var s := _state("#####\n#POC#\n#####")
+	_hold(s, R, CHARGE * 2)
+	assert_eq(_kind_at(s, Vector2i(2, 1)), BOULDER, "the boulder stays")
+	assert_eq(SimTypes.Kind.CACTUS, _kind_at(s, Vector2i(3, 1)), "the cactus stays")

@@ -148,7 +148,9 @@ func test_falling_boulder_kills_the_snake_and_keeps_falling() -> void:
 	var s := _state("#####\n#PO-#\n#---#\n#.E.#\n#####")
 	var events := _ticks(s, 1 + Consts.STEP_TICKS)
 	assert_eq(_snake(s), null, "snake gone")
-	assert_true(events.has({ "type": "snake_killed", "cell": Vector2i(2, 3) }), "snake_killed")
+	var killed := events.filter(func(e: Dictionary) -> bool: return e["type"] == "snake_killed")
+	assert_true(killed.size() == 1 and killed[0]["cell"] == Vector2i(2, 3), "snake_killed")
+	assert_eq(killed[0].get("dir"), SimTypes.DOWN, "hit from above (for the squash effect)")
 	assert_eq(s.object_at(Vector2i(2, 3)).kind, SimTypes.Kind.BOULDER, "boulder took its cell")
 	assert_true(not s.hero_dead, "hero fine")
 
