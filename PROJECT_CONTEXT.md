@@ -13,7 +13,7 @@ payment server is described in [backend/README.md](backend/README.md).
 
 ## 1. The game
 
-**Lost Fragment** (repository and Godot project: *Diamond Rush*; first working title *SAVE FILE*) is a
+**Lost Fragment** is a
 desktop 2D side-view puzzle adventure in the spirit of the mobile game Diamond Rush (2006), built in Godot
 4.7.2 by two developers and two designers for a 48-hour hackathon. The hackathon also required a payment
 feature: hero skins are bought through the Payten payment gateway (test environment).
