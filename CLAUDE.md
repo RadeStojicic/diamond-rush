@@ -1,22 +1,24 @@
 # Diamond Rush — instructions for Claude (read this first)
 
 Two developers build this game in parallel, each with their own Claude, on their own branch.
-**Ask the user which developer they are (A or B) if it is not clear from the branch name**, then follow
-only that role's plan.
+**Ask the user which developer they are (A or B) if it is not clear from the branch name.** The MVP is
+finished; everything about the game, the architecture, the contracts and the payments is in
+`PROJECT_CONTEXT.md`. Read it first.
 
-| Role | Branch | Owns | Read, in this order |
-| --- | --- | --- | --- |
-| **Developer A — core gameplay** | `feat/core` | `scripts/sim/`, `scripts/level/`, `scenes/level/`, `levels/`, `tests/`, `assets/tiles/`, `assets/objects/` | 1. `docs/03_NEXT_PLAN.md` (**current phase, your tasks in §3; wins over everything below**) 2. `docs/00_PROCES_I_UGOVORI.md` 3. `docs/01_CORE_PROPOSAL.md` 4. `docs/PLAN_A_JEZGRO_IGRE.md` (detailed rules) |
-| **Developer B — meta, story, payments** | `feat/meta` | `backend/`, `assets/hero/`, `scenes/main.tscn`, `scenes/ui/`, `scenes/story/`, `scripts/ui/`, `scripts/story/`, `scripts/fx/`, `shaders/`, `data/`, `assets/ui/`, `assets/audio/`, B autoloads (`save_data`, `skins`, `shop_service`, `audio`, `texts`) | 1. `docs/03_NEXT_PLAN.md` (**current phase, your tasks in §4; wins over everything below**) 2. `docs/00_PROCES_I_UGOVORI.md` 3. `docs/02_META_NOTES.md` 4. `docs/PLAN_B_META_I_PLACANJE.md` |
+| Role | Branch | Owns |
+| --- | --- | --- |
+| **Developer A — core gameplay** | `feat/core` | `scripts/sim/`, `scripts/level/`, `scenes/level/`, `levels/`, `tests/`, `assets/tiles/`, `assets/objects/` |
+| **Developer B — meta, story, payments** | `feat/meta` | `backend/`, `assets/hero/`, `scenes/main.tscn`, `scenes/ui/`, `scenes/story/`, `scripts/ui/`, `scripts/story/`, `scripts/fx/`, `shaders/`, `data/`, `assets/ui/`, `assets/audio/`, B autoloads (`save_data`, `skins`, `shop_service`, `audio`, `texts`) |
 
-Shared files (`project.godot`, `scripts/autoload/{consts,grid_math,event_bus,display}.gd`, `docs/`, this file)
+Shared files (`project.godot`, `scripts/autoload/{consts,grid_math,event_bus,display}.gd`, `PROJECT_CONTEXT.md`,
+`README.md`, this file)
 change only at sync points, announced to the other developer.
 
 ## Hard rules (both roles)
 
 1. Only change files in **your own zone**. Need something from the other side? Write down exactly what
    (function, signal, parameters) and tell the user to pass it on. Never edit it yourself.
-2. Contracts in `00_PROCES_I_UGOVORI.md` section 7 (Consts, EventBus, Skins API, LevelAPI, level format)
+2. Contracts in `PROJECT_CONTEXT.md` section 4 (Consts, EventBus, Skins API, LevelAPI, level format)
    never change without both developers agreeing. Adding a new signal is OK if announced.
 3. Every `.tscn` has exactly one owner. Never edit the other developer's scenes.
 4. `main` must always run. Merge only at sync points: merge `main` into your branch, then your branch
@@ -39,4 +41,5 @@ change only at sync points, announced to the other developer.
 - Tests before every commit: `godot --headless -s tests/run_tests.gd`
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `chore:`, `test:`, `docs:`), prefixed by area is fine
   (`feat(core): …`, `feat(meta): …`). Never claim a commit or push happened unless the command succeeded.
-- When a milestone is done, mark it in your plan file (`01_CORE_PROPOSAL.md` or `02_META_NOTES.md`).
+- When something important changes (a rule, a contract, a room, the payment flow), update `PROJECT_CONTEXT.md`
+  at the next sync point so it stays the single source of context.

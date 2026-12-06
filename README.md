@@ -112,12 +112,12 @@ Two developers work in parallel, each on their own branch:
   `assets/ui/`, `assets/audio/` and the B autoloads.
 
 Every `.tscn` has exactly one owner. Shared files (`project.godot`, the shared autoloads, `docs/`, this file)
-change only at sync points. Details: `docs/00_PROCES_I_UGOVORI.md`, section 5. The current phase and tasks are in
-`docs/03_NEXT_PLAN.md`, which overrides the older plans.
+change only at sync points. The full context (rules, architecture, contracts, payments, decisions) is in
+[PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
 ## Design decisions (agreed 2026-12-04)
 
-These change parts of the original plans in `docs/`:
+These changed parts of the original plans (now summarised in `PROJECT_CONTEXT.md`):
 
 1. **Large scrolling levels** (room 1 about 56×36 tiles) with a following camera, instead of small 12×12 rooms
    that fit on screen.
@@ -135,7 +135,8 @@ These change parts of the original plans in `docs/`:
 - Conventional Commits: `feat(core): ...`, `fix(meta): ...`, `chore: ...`, `test: ...`, `docs: ...`.
 - `.godot/`, exports and `backend/.env` are never committed; `*.import` and `*.uid` files are.
 
-## Missing reference documents
+## Project context
 
-`docs/` should also contain `SAVE_FILE_kako_izgleda_igra.docx`, `Diamond_Rush_Mechanics_Spec.docx` and
-`CitMit-Hackaton.pdf`. Please add them.
+The planning documents that used to be in `docs/` were replaced by [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) when
+the MVP was finished: what the game is, every rule, the architecture and contracts, the payment findings and
+the decisions. The old files are still in git history.

@@ -142,7 +142,7 @@ export function createApp({
     }
   });
 
-  // Payten sends the browser back here: POST application/x-www-form-urlencoded (see docs/02_META_NOTES.md).
+  // Payten sends the browser back here: POST application/x-www-form-urlencoded (fields: PROJECT_CONTEXT.md, section 5).
   app.all("/api/payment/return", async (req, res) => {
     const record = {
       receivedAt: new Date().toISOString(),
