@@ -29,6 +29,9 @@ const BIG_DIAMOND_OFFSET := Vector2(-0.5, -1.0) * Consts.TILE
 ## A boulder of radius TILE/2 turns this many radians per level pixel it moves sideways.
 const ROLL_RADIANS_PER_PX := 2.0 / Consts.TILE
 const SQUASHED_TIME := 1.5
+## One frame of the snake's and the scorpion's squash animation: twice as fast as the designer's
+## GIFs (0.14 / 0.13 s), a quick death.
+const SQUASH_FRAME := 0.07
 const GATE_FLASH := Color(2, 2, 2)
 const GATE_FLASH_TIME := 0.4
 const REVEAL_TIME := 0.45
@@ -353,16 +356,25 @@ func show_hero_hurt(time: float) -> void:
 	_hurt_until = Time.get_ticks_msec() / 1000.0 + time
 
 
-## One-off: a squashed snake where a falling boulder killed one; fades out (snake_killed).
-func show_squashed_snake(cell: Vector2i) -> void:
-	if _art == null or _art.snake_squashed == null:
+## One-off: a squashed snake where a boulder killed one (snake_killed). Plays the squash animation
+## once (startled, sinks, flat with crossed-out eyes), facing the way the snake went; the flat
+## snake then fades. Without the animation, the old flat picture.
+func show_squashed_snake(cell: Vector2i, facing_left := false) -> void:
+	if _art == null:
+		return
+	var frames := _art.snake_squash_frames
+	if frames.is_empty() and _art.snake_squashed == null:
 		return
 	var sprite := Sprite2D.new()
-	sprite.texture = _art.snake_squashed
+	sprite.texture = frames[0] if not frames.is_empty() else _art.snake_squashed
+	sprite.flip_h = facing_left  # the art faces right
 	sprite.scale = Vector2.ONE * ThemeArt.ART_SCALE
 	sprite.position = (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 	_effects.add_child(sprite)
 	var tween := sprite.create_tween()
+	for i in range(1, frames.size()):
+		tween.tween_interval(SQUASH_FRAME)
+		tween.tween_callback(func() -> void: sprite.texture = frames[i])
 	tween.tween_interval(SQUASHED_TIME * 0.6)
 	tween.tween_property(sprite, "modulate:a", 0.0, SQUASHED_TIME * 0.4)
 	tween.tween_callback(sprite.queue_free)
@@ -1840,14 +1852,19 @@ func show_crushed(cell: Vector2i, kind: SimTypes.Kind, facing_left := false) -> 
 	var frames := _art.cactus_frames if kind == SimTypes.Kind.CACTUS else _art.scorpion_frames
 	var at := (Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE
 	_dust(at + Vector2(0, Consts.TILE * 0.3), 18)
-	if kind == SimTypes.Kind.SCORPION and _art.scorpion_squashed != null:
+	var dying := _art.scorpion_squash_frames
+	if kind == SimTypes.Kind.SCORPION and (not dying.is_empty() or _art.scorpion_squashed != null):
+		# its squash animation (startled, sinks, flat), else the old flat picture
 		var flat := Sprite2D.new()
-		flat.texture = _art.scorpion_squashed
-		flat.scale = Vector2.ONE * float(Consts.TILE) / flat.texture.get_width()
-		flat.flip_h = facing_left
+		flat.texture = dying[0] if not dying.is_empty() else _art.scorpion_squashed
+		flat.scale = Vector2.ONE * ThemeArt.ART_SCALE  # 96 px art; the squash frames are wider
+		flat.flip_h = facing_left  # the art faces right
 		flat.position = at
 		_floor_sprites.add_child(flat)  # under the boulder that landed on it
 		var fade := flat.create_tween()
+		for i in range(1, dying.size()):
+			fade.tween_interval(SQUASH_FRAME)
+			fade.tween_callback(flat.set.bind(&"texture", dying[i]))
 		fade.tween_interval(SQUASHED_STAY)
 		fade.tween_property(flat, "modulate:a", 0.0, 0.5)
 		fade.tween_callback(flat.queue_free)
