@@ -71,7 +71,9 @@ func refresh_entitlements() -> bool:
 
 ## Starts a purchase: creates the order, opens the Payten page in the browser, starts polling.
 ## Returns { ok: true, order_id } or { ok: false, error } (error: offline|busy|already_owned|...).
-func buy(skin_id: String) -> Dictionary:
+## `open_browser`: open the payment page on this PC (the standard way); false = pay by link, the
+## player scans the QR code (fetch_payment_qr) and pays on a phone.
+func buy(skin_id: String, open_browser: bool = true) -> Dictionary:
 	if is_buying():
 		return { "ok": false, "error": "busy" }
 	if not SaveData.is_logged_in():
@@ -91,7 +93,8 @@ func buy(skin_id: String) -> Dictionary:
 	current_order_id = str(r.data["orderId"])
 	current_skin_id = skin_id
 	last_payment_url = str(r.data["paymentUrl"])
-	OS.shell_open(last_payment_url)
+	if open_browser:
+		OS.shell_open(last_payment_url)
 	_poll_started_ms = Time.get_ticks_msec()
 	_poll_timer.start()
 	EventBus.purchase_state_changed.emit(current_order_id, "waiting")
@@ -102,6 +105,28 @@ func buy(skin_id: String) -> Dictionary:
 func reopen_payment_page() -> void:
 	if is_buying() and not last_payment_url.is_empty():
 		OS.shell_open(last_payment_url)
+
+
+## Pay by link: the payment page of the order being bought as a QR code (the backend makes the PNG),
+## so the player can scan it and pay on a phone. null if there is none (no order, offline).
+func fetch_payment_qr() -> Texture2D:
+	if not is_buying():
+		return null
+	var order_id := current_order_id
+	var http := HTTPRequest.new()
+	http.timeout = REQUEST_TIMEOUT
+	add_child(http)
+	if http.request(backend_url + "/api/purchase/%s/qr.png" % order_id) != OK:
+		http.queue_free()
+		return null
+	var res: Array = await http.request_completed   # [result, code, headers, body]
+	http.queue_free()
+	if res[0] != HTTPRequest.RESULT_SUCCESS or int(res[1]) != 200 or order_id != current_order_id:
+		return null
+	var image := Image.new()
+	if image.load_png_from_buffer(res[3]) != OK:
+		return null
+	return ImageTexture.create_from_image(image)
 
 
 ## Stops waiting. The order stays PENDING on the server (that is fine).

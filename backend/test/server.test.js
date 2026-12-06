@@ -68,6 +68,7 @@ async function withServer(fn, opts = {}) {
     }
     return { status: res.status, json, text };
   };
+  api.base = base;
   const form = (p, fields) =>
     fetch(base + p, {
       method: "POST",
@@ -297,5 +298,22 @@ test("open orders are checked by the server itself (no Payten webhook)", async (
     assert.deepEqual((await api("GET", "/api/entitlements/p1")).json.skins, ["default", "gold"]);
     clock.t += 30 * 1000;
     assert.equal(await app.locals.sweepOrders(), 0, "a PAID order is not checked again");
+  });
+});
+
+test("pay by link: the order's payment page as a QR code while it waits", async () => {
+  await withServer(async ({ api, payten, clock }) => {
+    const { orderId, paymentUrl } = (await api("POST", "/api/purchase", { playerId: "p1", skinId: "gold" })).json;
+    assert.equal(paymentUrl, `https://pay.test/${orderId}`);
+    const res = await fetch(api.base + `/api/purchase/${orderId}/qr.png`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    const png = Buffer.from(await res.arrayBuffer());
+    assert.deepEqual([...png.subarray(1, 4)], [0x50, 0x4e, 0x47], "a PNG");
+    assert.equal((await fetch(api.base + "/api/purchase/SFnope/qr.png")).status, 404);
+    payten.txs[orderId] = [approvedTx(orderId)];
+    clock.t += 5000;
+    assert.equal((await api("GET", `/api/purchase/${orderId}`)).json.status, "PAID");
+    assert.equal((await fetch(api.base + `/api/purchase/${orderId}/qr.png`)).status, 410, "paid: no QR any more");
   });
 });
