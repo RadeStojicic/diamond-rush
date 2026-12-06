@@ -30,8 +30,9 @@ func test_recolor_tints_inside_the_ring_only() -> void:
 		var c := Vector2i(PortraitFaces.FRAME_CENTER)
 		assert_true(not tinted.get_pixelv(c).is_equal_approx(plain.get_pixelv(c)), "the face takes the skin")
 		var ring := Vector2i(c.x, c.y - int(PortraitFaces.FRAME_INNER) - 6)
-		assert_true(tinted.get_pixelv(ring).is_equal_approx(plain.get_pixelv(ring)), "the stone ring stays"))
-	assert_eq(Skins.recolor(art, PortraitFaces.FRAME_CENTER, PortraitFaces.FRAME_INNER), art, "default skin: the picture as drawn")
+		assert_true(tinted.get_pixelv(ring).is_equal_approx(plain.get_pixelv(ring)), "the stone ring stays")
+		Skins.set_skin("default")
+		assert_eq(Skins.recolor(art, PortraitFaces.FRAME_CENTER, PortraitFaces.FRAME_INNER), art, "default skin: the picture as drawn"))
 
 
 func test_hud_portrait_and_faces_follow_the_skin() -> void:

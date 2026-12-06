@@ -80,20 +80,15 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 		events.append({ "type": "ice_broken", "cell": under.cell })
 		under = null
 
-	if under != null and under.kind == SimTypes.Kind.SNAKE and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
-		# A falling boulder kills the snake and keeps falling (Plan A 5.1).
-		state.remove_object(under)
-		events.append({ "type": "snake_killed", "cell": below })
-	elif under != null and under.kind == SimTypes.Kind.BAT and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
-		BatRules.kill(state, under, events)  # same for an ice bat (room 2)
-	elif under != null and (under.kind == SimTypes.Kind.CACTUS or under.kind == SimTypes.Kind.SCORPION) \
+	if under != null and under.kind in [SimTypes.Kind.SNAKE, SimTypes.Kind.BAT, SimTypes.Kind.SCORPION] \
 			and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
-		# room 3: a cactus or a scorpion under a falling boulder is gone, the boulder falls on
+		# A falling boulder kills a snake (Plan A 5.1), an ice bat (room 2) or a scorpion (room 3)
+		# and keeps falling.
+		HeroRules.crush_enemy(state, under, SimTypes.DOWN, events)
+	elif under != null and under.kind == SimTypes.Kind.CACTUS and obj.kind == SimTypes.Kind.BOULDER and obj.fall_count > 0:
+		# room 3: a cactus under a falling boulder is gone, the boulder falls on
 		state.remove_object(under)
-		if under.kind == SimTypes.Kind.CACTUS:
-			events.append({ "type": "cactus_crushed", "cell": below })
-		else:
-			events.append({ "type": "scorpion_killed", "cell": below, "left": under.dir.x < 0 })
+		events.append({ "type": "cactus_crushed", "cell": below })
 
 	if obj.kind == SimTypes.Kind.BOULDER and state.in_bounds(below) and state.get_terrain(below) == SimTypes.Terrain.ICE_HOLE \
 			and state.object_id_at(below) == -1:

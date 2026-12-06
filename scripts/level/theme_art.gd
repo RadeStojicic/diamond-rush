@@ -111,6 +111,9 @@ var boulders: Array[Texture2D] = []
 var diamond_frames: Array[Texture2D] = []
 var snake_frames: Array[Texture2D] = []
 var snake_squashed: Texture2D
+## The designer's squash animation (snake_squash_1..8, from snake-animation.gif): the snake is
+## startled, sinks and ends flat with crossed-out eyes. Plays once when a boulder kills a snake.
+var snake_squash_frames: Array[Texture2D] = []
 ## The cracked wall picture (the secret passage crumbling when found; also the hidden chest).
 var secret_wall: Texture2D
 ## Stone door slab (slides up when opened, drops when it slams).
@@ -139,6 +142,9 @@ var cactus_frames: Array[Texture2D] = []
 var cactus_crush: Array[Texture2D] = []      # a boulder landing on it (README_CACTUS)
 var scorpion_frames: Array[Texture2D] = []    # walk 1..4 (the first one also standing)
 var scorpion_squashed: Texture2D
+## The designer's squash animation (scorpion_squash_1..8, from scorpion-animation.gif): 128 px
+## wide, the flat scorpion is wider than its tile. Plays once when a boulder kills a scorpion.
+var scorpion_squash_frames: Array[Texture2D] = []
 ## Break animation of each bush picture (BREAK_ANIMS; empty: the tile just disappears).
 var break_sets: Array = []                     # of Array[Texture2D]
 var sun_plate_frames: Array[Texture2D] = []   # up, pressed
@@ -307,6 +313,8 @@ func _build(p_theme: String) -> void:
 	if snake_frames.is_empty():
 		snake_frames = [PlaceholderArt.object_texture(SimTypes.Kind.SNAKE)]
 	snake_squashed = _load("res://assets/objects/snake_squashed.png")
+	snake_squash_frames = _object_frames(["snake_squash_1", "snake_squash_2", "snake_squash_3", "snake_squash_4",
+		"snake_squash_5", "snake_squash_6", "snake_squash_7", "snake_squash_8"])
 
 	fragment_frames = _fragment_frames("res://assets/tiles/%s/" % p_theme, FRAGMENT_FAMILY.get(p_theme, "fragment_%s_" % p_theme))
 	if fragment_frames.is_empty():
@@ -341,6 +349,9 @@ func _build(p_theme: String) -> void:
 	scorpion_frames = _theme_frames(["scorpion/scorpion_walk_1", "scorpion/scorpion_walk_2",
 		"scorpion/scorpion_walk_3", "scorpion/scorpion_walk_4"])
 	scorpion_squashed = _theme_texture("scorpion/scorpion_squashed")
+	scorpion_squash_frames = _theme_frames(["scorpion/scorpion_squash_1", "scorpion/scorpion_squash_2",
+		"scorpion/scorpion_squash_3", "scorpion/scorpion_squash_4", "scorpion/scorpion_squash_5",
+		"scorpion/scorpion_squash_6", "scorpion/scorpion_squash_7", "scorpion/scorpion_squash_8"])
 	if scorpion_frames.is_empty():
 		scorpion_frames = snake_frames
 	break_sets = []
