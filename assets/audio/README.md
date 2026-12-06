@@ -14,7 +14,7 @@ The music plays 8 dB under the sounds.
 | File | When |
 | --- | --- |
 | `menu_theme.ogg` | title screen and main menu (fades in over 1 s) |
-| `level1_music.ogg` | room 1, Jungle (**not delivered yet**: room 1 is silent until it is added) |
+| `level1_music.ogg` | room 1, Jungle (3 min 12 s; mastered loud, played 2 dB quieter: `MUSIC_VOLUME_DB` in audio.gd) |
 | `level2_ice.ogg` | room 2, Ice temple |
 | `level3_pyramid.ogg` | room 3, floors 1–3 and the side caves |
 | `level3_walls.ogg` | room 3, floor 4: crossfades in over 0.3 s when the spiked walls start, starts again from the beginning when floor 4 restarts, and fades out at the ending |
@@ -44,9 +44,10 @@ often repeated sounds are turned down. To change a volume, edit `SFX_VOLUME_DB` 
 | `key_diamond.ogg` | -3 | key diamond from the main chest, 0.35 s after `chest_open`; the music drops to -20 dB while it plays |
 | `gate_open.ogg` | -1 | level exit opens; ice gate after the thaw; gate `Z` (1.2 s after the green diamond) |
 | `undo_rewind.ogg` | -6 | undo (Z) and the rewind after a death |
+| `checkpoint.ogg` | -3 | every step onto a checkpoint (the current one again too) |
 | `hero_death.ogg` | -3 | hero loses a heart (any cause); the music drops to -20 dB while it plays |
 | `game_over.ogg` | -4 | all hearts lost (after `hero_death`) |
-| `level_complete.ogg` | -4 | hero reaches the open exit |
+| `level_complete.ogg` | -4 | hero reaches the open exit (not after the last room: the ending videos have their own sound) |
 | `water_rush_loop.ogg` | -10 | room 1: loops while the water rises |
 | `ice_crack.ogg` | -3 | room 2: thin ice cracks; the escape path cracks |
 | `ice_shatter.ogg` | -1 | room 2: thin ice breaks; an ice block breaks (also the old hero's) |
@@ -59,3 +60,10 @@ often repeated sounds are turned down. To change a volume, edit `SFX_VOLUME_DB` 
 | `purchase.ogg` | 0 | skin bought (optional) |
 
 No sound plays behind the title menu, where room 1 runs without input.
+
+## Films
+
+The intro and the four ending videos have their own sound tracks next to them
+(`assets/story/videos/start/intro_music.ogg`, `assets/story/videos/end/<clip>_music.ogg`). Each one is as long
+as its video, starts on the same frame and plays at the music volume from the settings; the choice loop's sound loops
+with it. No other music plays under the films; the level 3 music fades out with the screen before the ending.
