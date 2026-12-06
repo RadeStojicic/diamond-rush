@@ -9,20 +9,28 @@ signal finished
 
 const STAGE := Vector2(1280, 720)
 const INTRO := "res://assets/story/videos/start/lost_fragment_intro.ogv"
+## The intro's sound track (music + sound effects), as long as the video: started on the same
+## frame, faded out when the film ends or is skipped.
+const INTRO_SOUND := "res://assets/story/videos/start/intro_music.ogg"
+const SOUND_FADE := 0.4
 ## The intro's last seconds are not shown: it ends this much before the video does.
 const INTRO_CUT_END := 5.0
 
 var path := ""
 ## Seconds cut off the end of the video (0 = play it to the end).
 var cut_end := 0.0
+## The film's sound track ("" = none).
+var sound_path := ""
 var _player: VideoStreamPlayer = null
+var _sound: AudioStreamPlayer = null
 var _done := false
 
 
-static func create(video_path: String, cut_seconds := 0.0) -> Film:
+static func create(video_path: String, cut_seconds := 0.0, sound := "") -> Film:
 	var f := Film.new()
 	f.path = video_path
 	f.cut_end = cut_seconds
+	f.sound_path = sound
 	return f
 
 
@@ -49,7 +57,13 @@ func _ready() -> void:
 	_player.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_player.finished.connect(_finish)
 	add_child(_player)
+	if sound_path != "":
+		_sound = Audio.film_sound(sound_path)
+		if _sound != null:
+			add_child(_sound)
 	_player.play()
+	if _sound != null:
+		_sound.play()   # the same frame as the picture
 
 
 func is_playing() -> bool:
@@ -70,6 +84,8 @@ func _finish() -> void:
 	_done = true
 	if _player != null:
 		_player.paused = true   # hold the last frame while the screen fades out
+	if _sound != null and _sound.playing:
+		create_tween().tween_property(_sound, "volume_db", Audio.SILENT_DB, SOUND_FADE)
 	finished.emit()
 
 

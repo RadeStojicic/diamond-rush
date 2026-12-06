@@ -42,9 +42,10 @@ var _scorpion_time := -100.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE   # stops watching the level while the game is paused
 	EventBus.room_loaded.connect(_on_room_loaded)
-	EventBus.hero_moved.connect(func(_f: Vector2i, _t: Vector2i) -> void:
+	EventBus.hero_moved.connect(func(_f: Vector2i, to: Vector2i) -> void:
 		_step = 1 - _step
-		_sfx(&"footstep_1" if _step == 0 else &"footstep_2", 0.05))
+		_sfx(&"footstep_1" if _step == 0 else &"footstep_2", 0.05)
+		_check_checkpoint(to))
 	EventBus.dirt_cut.connect(func(_c: Vector2i) -> void:
 		_sfx(BREAK_SFX.get(room_id, &"break_bush"), 0.05))
 	EventBus.boulder_pushed.connect(func(_f: Vector2i, _t: Vector2i) -> void: _sfx(&"boulder_push", 0.04))
@@ -63,10 +64,11 @@ func _ready() -> void:
 	EventBus.room_restarted.connect(func(_c: Vector2i) -> void: _sync_music())
 	EventBus.ice_broken.connect(func(_c: Vector2i) -> void: _sfx(&"ice_shatter"))
 	EventBus.message_shown.connect(func(_id: String) -> void: _sfx(&"tablet_message"))
-	EventBus.room_completed.connect(func(_r: String) -> void:
+	EventBus.room_completed.connect(func(r: String) -> void:
 		if active:
 			Audio.stop_music(0.5)
-			_sfx(&"level_complete"))
+			if not is_last_room(r):   # the ending's videos have their own sound
+				_sfx(&"level_complete"))
 	EventBus.game_paused.connect(func(paused: bool) -> void: Audio.pause_loops(paused))
 
 
@@ -191,6 +193,21 @@ func _sync_music() -> void:
 		return
 	if Audio.current_music() == &"walls":
 		Audio.play_music(StringName(room_id), 0.5)
+
+
+## Every step onto a checkpoint (the current one again too) plays its sound as the hero arrives.
+func _check_checkpoint(to: Vector2i) -> void:
+	var state = level.get("state") if active and level != null else null
+	if state == null or not (state.checkpoints as Array).has(to):
+		return
+	await get_tree().create_timer(Consts.STEP_TICKS * Consts.TICK, false).timeout   # the step's end
+	_sfx(&"checkpoint")
+
+
+## The room after which the ending comes (no next room, or its level file is not there yet).
+static func is_last_room(id: String) -> bool:
+	var i := Consts.ROOMS.find(id)
+	return i < 0 or i + 1 >= Consts.ROOMS.size() or not FileAccess.file_exists("res://levels/%s.txt" % Consts.ROOMS[i + 1])
 
 
 func _walls_running() -> bool:
