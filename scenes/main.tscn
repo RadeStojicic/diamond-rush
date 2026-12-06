@@ -1,27 +1,28 @@
-[gd_scene load_steps=5 format=3 uid="uid://culgmerukf50l"]
+[gd_scene format=3 uid="uid://culgmerukf50l"]
 
-[ext_resource type="Script" path="res://scripts/ui/main_flow.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://dtj6a3tmhm5ct" path="res://scripts/ui/main_flow.gd" id="1_main"]
 [ext_resource type="PackedScene" uid="uid://j5io2mhwmscm" path="res://scenes/level/level.tscn" id="2_level"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="3_hud"]
-[ext_resource type="Script" path="res://scripts/ui/transition.gd" id="4_fade"]
+[ext_resource type="Script" uid="uid://bfyqnv5svr7pc" path="res://scripts/ui/transition.gd" id="4_fade"]
 
-[node name="Main" type="Node"]
+[node name="Main" type="Node" unique_id=2011250764]
 process_mode = 3
 script = ExtResource("1_main")
+metadata/_edit_vertical_guides_ = [25000.0]
+metadata/_edit_horizontal_guides_ = [15075.0]
 
-[node name="Level" parent="." instance=ExtResource("2_level")]
-process_mode = 1
+[node name="Level" parent="." unique_id=484034172 instance=ExtResource("2_level")]
 use_builtin_dialog = false
 
-[node name="HUD" type="CanvasLayer" parent="."]
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1030916693]
 layer = 5
 
-[node name="Hud" parent="HUD" instance=ExtResource("3_hud")]
+[node name="Hud" parent="HUD" unique_id=2128755488 instance=ExtResource("3_hud")]
 
-[node name="Overlays" type="CanvasLayer" parent="."]
+[node name="Overlays" type="CanvasLayer" parent="." unique_id=1010899634]
 layer = 10
 
-[node name="Transition" type="ColorRect" parent="Overlays"]
+[node name="Transition" type="ColorRect" parent="Overlays" unique_id=1534571976]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
