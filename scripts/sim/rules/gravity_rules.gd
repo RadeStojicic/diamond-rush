@@ -8,8 +8,8 @@ extends RefCounted
 ## - Falls into a cell with no terrain, no object and no exit (the exit is solid for objects).
 ##   R/L floor tiles count as empty.
 ## - A resting object never starts falling into the hero's cell.
-## - An object that is already falling and reaches the hero: a boulder crushes the hero,
-##   a diamond is collected.
+## - An object that is already falling and reaches the hero: a boulder crushes the hero (with the
+##   shield up it shatters on it instead: shield_saved), a diamond is collected.
 ## - When a fall ends on something: object_landed.
 ## - A falling boulder that reaches a snake kills it (snake_killed) and keeps falling; an ice bat too
 ##   (bat_killed). A boulder above a hole in the ice drops in and fills it (hole_filled).
@@ -68,7 +68,7 @@ static func _update(state: SimState, obj: SimObject, events: Array[Dictionary]) 
 			return  # resting: never starts falling into the hero
 		if obj.kind == SimTypes.Kind.DIAMOND:
 			HeroRules.collect_diamond(state, obj, events)
-		else:
+		elif not HeroRules.shield_blocks(state, obj, events):   # the shield: the boulder shatters
 			obj.fall_count = 0
 			HeroRules.kill_hero(state, "crushed", events)
 		return

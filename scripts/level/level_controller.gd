@@ -92,6 +92,10 @@ const INTRO_TIME := 2.5
 const CHEST_LOCK_TIME := 1.5
 ## Screen x (part of the width) of the three HUD hearts (hud.gd HEART_POS, bar scaled 0.75 round the middle).
 const HEART_HUD_PARTS: Array[float] = [0.254, 0.293, 0.334]
+## A heart chest found with every heart full gives a shield round the hearts: one more life, the
+## first one lost; a boulder that would crush the hero shatters on it. Only in this room (a new room,
+## a restart from the start or a checkpoint: 3 again).
+const MAX_LIVES := SimTypes.LIVES + 1
 const GATE_HINT_TIME := 2.0
 ## Water escape: camera rumble (screen px) normally, 2 rows from the water, 1 row from it.
 const RUMBLE_PX: Array[float] = [3.0, 6.0, 9.0]
@@ -165,7 +169,7 @@ var _shown_message := ""
 ## Message block whose bubble was shown for the hero standing on it now (NONE when he is off every
 ## block): stepping onto a block again shows it again.
 var _bubble_cell := MessageRules.NONE
-## Lives left in this room (guide: 3; undo never gives one back).
+## Lives left in this room (guide: 3; undo never gives one back). MAX_LIVES (4) = 3 hearts + the shield.
 var lives := SimTypes.LIVES
 var _lock_time := 0.0
 ## Room 2 ending (OldHeroThaw): the player has no input while it plays.
@@ -505,6 +509,7 @@ func play_hero_animation(anim: String) -> void:
 ## Used by the frame loop; tests call it directly.
 func run_tick(input: SimInput) -> void:
 	# Snapshot only on ticks where the hero could start a step (copying every tick is wasteful).
+	state.shield = lives > SimTypes.LIVES   # the 4th life: a boulder shatters on it (HeroRules.shield_blocks)
 	var before: SimState = state.duplicate_deep() if _may_step(input) else null
 	var events := Sim.tick(state, input)
 	if before != null and events.any(_is_hero_step):
@@ -1140,6 +1145,13 @@ func _emit(events: Array[Dictionary]) -> void:
 				EventBus.object_landed.emit(cell, e["kind"])
 				if e["kind"] == SimTypes.Kind.BOULDER and _camera.visible_rect().has_point((Vector2(cell) + Vector2(0.5, 0.5)) * Consts.TILE):
 					_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
+			"shield_saved":
+				# a boulder that would have crushed the hero shattered on the shield: it is gone,
+				# the three hearts stay
+				lives = mini(lives, SimTypes.LIVES)
+				lives_changed.emit(lives)
+				_world.show_shield_block(e["cell"], e["hero"])
+				_camera.shake(7.0, 0.3)
 			"snake_killed":
 				_world.show_squashed_snake(e["cell"], e.get("left", false))
 				EventBus.snake_killed.emit(e["cell"])
@@ -1222,10 +1234,11 @@ func _emit(events: Array[Dictionary]) -> void:
 				_camera.shake(LAND_SHAKE_PX, LAND_SHAKE_TIME)
 				chest_opened.emit(e["cell"], e["kind"], e["diamonds"])
 			"heart_found":
-				# a heart chest: the hero lifts a heart, it flies to the next empty heart in the HUD
-				var slot := clampi(lives, 0, HEART_HUD_PARTS.size() - 1)
-				_world.show_heart_reward(e["cell"], _hud_point(HEART_HUD_PARTS[slot]))
-				lives = mini(lives + 1, SimTypes.LIVES)
+				# a heart chest: the hero lifts a heart, it flies to the next empty heart in the HUD;
+				# with every heart full it becomes the shield round them (flies to the middle heart)
+				var slot := lives if lives < SimTypes.LIVES else 1
+				_world.show_heart_reward(e["cell"], _hud_point(HEART_HUD_PARTS[clampi(slot, 0, HEART_HUD_PARTS.size() - 1)]))
+				lives = mini(lives + 1, MAX_LIVES)
 				# the HUD shows it when it lands
 				get_tree().create_timer(_world.chest_reward_time(), false).timeout.connect(_emit_lives)
 			"secret_found":

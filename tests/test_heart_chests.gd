@@ -46,7 +46,7 @@ func test_opening_it_gives_a_heart_not_fragments() -> void:
 	assert_eq(s.diamonds_collected, 0, "nothing counted")
 
 
-func test_the_controller_gives_a_life_back_up_to_the_full_three() -> void:
+func test_the_controller_gives_a_life_back_and_a_shield_when_full() -> void:
 	var level: LevelController = LEVEL_SCENE.instantiate()
 	Engine.get_main_loop().root.add_child(level)
 	level.load_room("room1")
@@ -58,7 +58,27 @@ func test_the_controller_gives_a_life_back_up_to_the_full_three() -> void:
 	assert_eq(level.lives, 2, "one heart back")
 	level.lives = SimTypes.LIVES
 	_walk(level, Vector2i.RIGHT)
-	assert_eq(level.lives, SimTypes.LIVES, "never more than full")
+	assert_eq(level.lives, SimTypes.LIVES + 1, "with every heart full: the shield, a 4th life")
+	level.get_parent().remove_child(level)
+	level.free()
+
+
+func test_the_shield_is_one_extra_life_and_breaks_first() -> void:
+	var level: LevelController = LEVEL_SCENE.instantiate()
+	Engine.get_main_loop().root.add_child(level)
+	level.load_room("room1")
+	level.skip_intro()
+	level.state = _parse("#######
+#P---*#
+#######", [{ "x": 2, "y": 1 }, { "x": 3, "y": 1 }]).state
+	level.get_node("World").rebuild(level.state)
+	level.lives = SimTypes.LIVES
+	_walk(level, Vector2i.RIGHT)
+	_walk(level, Vector2i.RIGHT)
+	assert_eq(level.lives, LevelController.MAX_LIVES, "a second chest: still one shield")
+	level._emit([{ "type": "hero_bitten", "cause": "snake" }])
+	assert_eq(level.lives, SimTypes.LIVES, "a bite breaks the shield, the hearts stay full")
+	assert_true(not level.state.hero_dead, "still alive")
 	level.get_parent().remove_child(level)
 	level.free()
 

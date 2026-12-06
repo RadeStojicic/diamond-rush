@@ -264,8 +264,20 @@ static func update_hold(state: SimState, events: Array[Dictionary]) -> void:
 		hero.hold_ticks = 0
 		return
 	hero.hold_ticks += 1
-	if hero.hold_ticks >= C.HOLD_TICKS:
+	if hero.hold_ticks >= C.HOLD_TICKS and not shield_blocks(state, above, events):
 		kill_hero(state, "crushed", events)
+
+
+## The shield (SimState.shield) takes a boulder that would crush the hero: the boulder shatters,
+## the shield is gone, the hero lives (shield_saved). Returns false without a shield.
+static func shield_blocks(state: SimState, boulder: SimObject, events: Array[Dictionary]) -> bool:
+	if not state.shield:
+		return false
+	state.shield = false
+	state.hero.hold_ticks = 0
+	state.remove_object(boulder)
+	events.append({ "type": "shield_saved", "cell": boulder.cell, "hero": state.hero.cell })
+	return true
 
 
 ## Marks the hero dead; the sim freezes until the controller rewinds. Cause: "crushed" | "snake".

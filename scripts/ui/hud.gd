@@ -25,6 +25,10 @@ const BUTTON_MARGIN := Vector2(18, 14)
 const BUTTON_GAP := 14.0
 const PORTRAIT_POS := Vector2(28, 11)
 const HEART_POS: Array[Vector2] = [Vector2(185, 35), Vector2(253, 35), Vector2(321, 35)]
+## The shield bubble round the three hearts (heart_shield.png, bar px): a heart chest found with
+## every heart full, the 4th life (lives > 3), lost first.
+const SHIELD_POS := Vector2(171, 25)
+const SHIELD_COLOR := Color("#8ED6FF")
 const FRAGMENT_ICON_POS := Vector2(537, 31)
 const FRAGMENT_BOX := Rect2(596, 51, 93, 29)
 ## Centre and size of the diamond outline on bar.png (57 x 49 px around 735.5, 66.5); the key
@@ -60,6 +64,7 @@ var _portrait: TextureRect
 var _portrait_art: Texture2D   # portrait.png as drawn; the portrait shows it in the hero's skin
 var _hearts: Array[TextureRect] = []
 var _hearts_empty: Array[TextureRect] = []
+var _shield: TextureRect
 var _fragment_icon: TextureRect
 var _fragment_label: Label
 var _key: TextureRect
@@ -177,6 +182,11 @@ func fragment_text() -> String:
 	return _fragment_label.text if _fragment_label.visible else ""
 
 
+## Whether the shield round the hearts is shown (for tests).
+func shield_shown() -> bool:
+	return _shield.visible
+
+
 ## Hearts shown full (for tests).
 func lives_shown() -> int:
 	var n := 0
@@ -276,15 +286,20 @@ func _on_diamond_collected(_cell: Vector2i, collected: int, total: int) -> void:
 func _on_lives_changed(lives: int) -> void:
 	var before := _lives
 	_lives = lives
+	var hearts := _hearts.size()
 	if lives < before:
 		_hurt()
-		for i in range(lives, mini(before, _hearts.size())):
+		if before > hearts and lives <= hearts:
+			_break_shield()
+		for i in range(lives, mini(before, hearts)):
 			_break_heart(i)
 	elif lives > before:
-		for i in range(before, mini(lives, _hearts.size())):
+		for i in range(before, mini(lives, hearts)):
 			_hearts[i].visible = true
 			_bump(_hearts[i], 1.5)
 			_sparkle(HEART_POS[i] + _hearts[i].size / 2, Color("#FF7A7A"), 6)
+		if lives > hearts and before <= hearts:
+			_raise_shield()
 
 
 func _on_key_collected(_cell: Vector2i) -> void:
@@ -331,6 +346,9 @@ func _sync_from_level(snap := false) -> void:
 	for i in _hearts.size():
 		_hearts[i].visible = i < _lives
 		_hearts[i].modulate = Color.WHITE
+	_shield.visible = _lives > _hearts.size()
+	_shield.scale = Vector2.ONE
+	_shield.modulate = Color.WHITE
 	if snap:
 		_needle_angle = _target_angle()
 		_needle_speed = 0.0
@@ -386,6 +404,9 @@ func _build_bar() -> void:
 		var full := _art("heart_%d" % (i + 1), HEART_POS[i])
 		_top.add_child(full)
 		_hearts.append(full)
+	_shield = _art("heart_shield", SHIELD_POS)
+	_shield.visible = false
+	_top.add_child(_shield)
 	_fragment_icon = _art("fragment_icon", FRAGMENT_ICON_POS)
 	_top.add_child(_fragment_icon)
 	_fragment_label = _label("", 20, TEXT_COLOR)
@@ -535,6 +556,8 @@ func _animate_hearts() -> void:
 		var k := maxf(0.0, sin(t * TAU * 2.0)) * (1.0 if t < 0.5 else 0.0)
 		h.scale = Vector2.ONE * (1.0 + k * (0.14 if danger else 0.07))
 		h.modulate = Color(1.0 + k * 0.6, 1.0, 1.0) if danger else Color.WHITE
+	if _shield.visible and _shield.scale == Vector2.ONE:
+		_shield.modulate.a = 0.82 + sin(_time * 3.0) * 0.18   # it shimmers
 
 
 func _animate_needle(delta: float) -> void:
@@ -686,6 +709,38 @@ func _break_heart(i: int) -> void:
 	tw.tween_property(ghost, "modulate", Color(2, 0.6, 0.6, 0), 0.6)
 	tw.chain().tween_callback(ghost.queue_free)
 	_sparkle(HEART_POS[i] + h.size / 2, Color("#FF5050"), 10)
+
+
+## The shield appears round the hearts: it pops in bright and settles, sparkling.
+func _raise_shield() -> void:
+	_shield.visible = true
+	_shield.scale = Vector2.ONE * 1.35
+	_shield.modulate = Color(2.5, 2.5, 2.5, 0.0)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_shield, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_shield, "modulate", Color.WHITE, 0.45)
+	var centre := SHIELD_POS + _shield.size / 2
+	_sparkle(centre, SHIELD_COLOR, 18)
+	for i in _hearts.size():
+		_bump(_hearts[i], 1.2)
+
+
+## The shield takes the hit: it flashes, swells and fades away; the hearts stay full.
+func _break_shield() -> void:
+	_shield.visible = false
+	var ghost := TextureRect.new()
+	ghost.texture = _shield.texture
+	ghost.position = SHIELD_POS
+	ghost.size = _shield.size
+	ghost.pivot_offset = _shield.size / 2
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.modulate = Color(2.5, 2.5, 2.5)
+	_top.add_child(ghost)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(ghost, "scale", Vector2.ONE * 1.5, 0.4).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "modulate", Color(1.5, 2, 2.5, 0), 0.4)
+	tw.chain().tween_callback(ghost.queue_free)
+	_sparkle(SHIELD_POS + _shield.size / 2, SHIELD_COLOR, 22)
 
 
 ## The bar shakes and the portrait flashes red.

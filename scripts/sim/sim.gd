@@ -18,6 +18,8 @@ extends RefCounted
 ##   { type: "hero_bitten", cell: Vector2i, cause? }  (snake, bat, icicle or water: costs a life, not a
 ##                                                 death; cause "bat" / "icicle" / "water", none = snake)
 ##   { type: "snake_killed", cell: Vector2i }
+##   { type: "shield_saved", cell: Vector2i, hero: Vector2i }  (a boulder that would crush the hero
+##                                                 shattered on the shield at `cell`; SimState.shield is off)
 ##   { type: "rotation_ready", cell: Vector2i, clockwise: bool }  (chamber settled; sim frozen)
 ##   { type: "ice_broken",  cell: Vector2i }       (top-left cell of the 2×2 ice block)
 ##   { type: "final_diamond_touched" }             (the hero reached the big diamond)
