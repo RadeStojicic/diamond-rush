@@ -117,7 +117,7 @@ func _show_intro() -> void:
 	_sounds.active = false
 	_hud.hide()
 	Audio.stop_music(0.5)
-	var film := Film.create(Film.INTRO, Film.INTRO_CUT_END)   # without its last 5 seconds
+	var film := Film.create(Film.INTRO, Film.INTRO_CUT_END, Film.INTRO_SOUND)   # without its last 5 s
 	film.finished.connect(_on_intro_finished)
 	_set_screen(film)
 
@@ -167,6 +167,7 @@ func _on_room_completed(completed_id: String) -> void:
 	if next.is_empty():
 		# the last room (the third diamond is in place): straight into the ending film, no panel
 		SaveData.clear_progress()   # the game is finished
+		Audio.stop_music(_transition.DEFAULT_TIME)   # the level music fades with the screen
 		await _with_fade(_show_ending)
 		return
 	else:
@@ -228,6 +229,7 @@ func _on_final_diamond_touched() -> void:
 	if state != State.ROOM or _busy:
 		return
 	_set_input(false)
+	Audio.stop_music(_transition.DEFAULT_TIME)   # the level music fades with the screen
 	await _with_fade(_show_ending)
 
 
@@ -237,7 +239,7 @@ func _show_ending() -> void:
 	SaveData.clear_progress()   # the game is finished: CONTINUE is off again
 	_hud.hide()
 	_set_input(false)
-	Audio.play_music(&"ending")
+	Audio.stop_music(0.3)   # the ending videos have their own sound (no music under them)
 	var ending := ENDING_SCENE.instantiate()
 	ending.finished.connect(func() -> void: _with_fade(_show_credits.bind(true)))   # "THE END", then the roll
 	_set_screen(ending)

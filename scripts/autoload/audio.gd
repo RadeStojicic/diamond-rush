@@ -26,6 +26,12 @@ const MUSIC_FILES: Dictionary[StringName, String] = {
 	&"walls": "level3_walls",   # room 3, floor 4, while the spiked walls move
 }
 
+## Volume of each music file (dB, added to the music volume): the tracks are mastered differently
+## loud, so they are evened out here (level1_music is mastered loud).
+const MUSIC_VOLUME_DB: Dictionary[StringName, float] = {
+	&"level1_music": -2.0,
+}
+
 ## Sound name used in the code -> sound file (older names, kept so callers need no change).
 const SFX_ALIASES: Dictionary[StringName, StringName] = {
 	&"click": &"menu_move",
@@ -58,6 +64,7 @@ const SFX_VOLUME_DB: Dictionary[StringName, float] = {
 	&"key_diamond": -3.0,
 	&"gate_open": -1.0,
 	&"undo_rewind": -6.0,
+	&"checkpoint": -3.0,
 	&"hero_death": -3.0,
 	&"game_over": -4.0,
 	&"level_complete": -4.0,
@@ -82,6 +89,7 @@ const SFX_MIN_GAP: Dictionary[StringName, float] = {
 }
 
 var music_volume_db := MUSIC_HEADROOM_DB
+var _track_db := 0.0   # MUSIC_VOLUME_DB of the track playing
 var sfx_volume_db := 0.0
 
 var _music_a: AudioStreamPlayer
@@ -115,7 +123,9 @@ func play_music(track: StringName, fade: float = 1.0, restart: bool = false) -> 
 	if track == _music_track and not restart:
 		return
 	_music_track = track
-	var stream := _find(MUSIC_DIR, StringName(MUSIC_FILES.get(track, String(track)))) if track != &"" else null
+	var file := StringName(MUSIC_FILES.get(track, String(track)))
+	var stream := _find(MUSIC_DIR, file) if track != &"" else null
+	_track_db = float(MUSIC_VOLUME_DB.get(file, 0.0))
 	_set_loop(stream, true)
 	if _duck_tween != null:
 		_duck_tween.kill()
@@ -129,7 +139,7 @@ func play_music(track: StringName, fade: float = 1.0, restart: bool = false) -> 
 		new.stream = stream
 		new.volume_db = SILENT_DB
 		new.play()
-		_music_tween.tween_property(new, "volume_db", music_volume_db, fade)
+		_music_tween.tween_property(new, "volume_db", music_volume_db + _track_db, fade)
 		_music_active = new
 	if old.playing:
 		_music_tween.tween_property(old, "volume_db", SILENT_DB, fade)
@@ -141,13 +151,29 @@ func set_volumes(music: float, sfx: float) -> void:
 	music_volume_db = _to_db(music) + (MUSIC_HEADROOM_DB if music > 0.0 else 0.0)
 	sfx_volume_db = _to_db(sfx)
 	if _music_active.playing and (_music_tween == null or not _music_tween.is_running()):
-		_music_active.volume_db = music_volume_db
+		_music_active.volume_db = music_volume_db + _track_db
 	for file in _loops:
 		(_loops[file] as AudioStreamPlayer).volume_db = _sfx_db(file)
 
 
 func _to_db(linear: float) -> float:
 	return SILENT_DB if linear <= 0.0 else maxf(linear_to_db(linear), SILENT_DB)
+
+
+## A film's own sound track (intro, ending): a player at the music volume from the settings
+## (no headroom: the film has no other sound to stay under). `loop` for the ending's choice loop.
+## Returns null when the file is missing or the music is off. The caller adds it and plays it.
+func film_sound(path: String, loop: bool = false) -> AudioStreamPlayer:
+	if not ResourceLoader.exists(path) or music_volume_db <= SILENT_DB:
+		return null
+	var stream := load(path) as AudioStream
+	if stream == null:
+		return null
+	_set_loop(stream, loop)
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = music_volume_db - MUSIC_HEADROOM_DB
+	return p
 
 
 func stop_music(fade: float = 1.0) -> void:
@@ -205,9 +231,9 @@ func play_sfx_ducked(sfx: StringName, duck_db: float = DUCK_DB) -> void:
 		_duck_tween.kill()
 	var music := _music_active
 	_duck_tween = create_tween()
-	_duck_tween.tween_property(music, "volume_db", music_volume_db + duck_db, 0.1)
+	_duck_tween.tween_property(music, "volume_db", music_volume_db + _track_db + duck_db, 0.1)
 	_duck_tween.tween_interval(maxf(stream.get_length() - 0.1, 0.0))
-	_duck_tween.tween_property(music, "volume_db", music_volume_db, 0.5)
+	_duck_tween.tween_property(music, "volume_db", music_volume_db + _track_db, 0.5)
 
 
 ## Starts a looping sound (fades in over `fade` s). No-op while it already runs.

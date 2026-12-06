@@ -7,6 +7,9 @@ extends Control
 ## The clips share their first / last frames: every switch is instant (the next clip is shown
 ## only once its first frame is decoded, so there is never a black frame between them).
 ## Esc skips: part 1 -> the choice; an ending -> the main menu.
+## Every clip has its own sound track (music + sound effects), <clip>_music.ogg next to it, as long
+## as the clip: started on the same frame; the choice loop's 4 s sound loops with it. Part 1 ends
+## on the chord the loop starts with, so the cuts are seamless in sound too. No other music plays.
 ## Godot plays Ogg Theora only: the clips are read as .ogv with the brief's names. A missing
 ## clip is skipped (black), so the flow still works before the videos are converted.
 
@@ -32,6 +35,7 @@ var _stage: Control
 var _video: VideoStreamPlayer = null      # the clip on screen
 var _incoming: VideoStreamPlayer = null   # the next clip, shown once its first frame is there
 var _overlay: EndingChoice = null
+var _sound: AudioStreamPlayer = null      # the sound track of the clip playing
 
 
 func _ready() -> void:
@@ -56,6 +60,10 @@ func _ready() -> void:
 
 static func video_path(clip: String) -> String:
 	return VIDEO_DIR + clip + ".ogv"
+
+
+static func sound_path(clip: String) -> String:
+	return VIDEO_DIR + clip + "_music.ogg"
 
 
 static func has_video(clip: String) -> bool:
@@ -143,6 +151,7 @@ func _switch_to(clip: String, loop: bool, on_finished: Callable = Callable()) ->
 	if _overlay != null:
 		_stage.move_child(_overlay, -1)
 	player.play()
+	_play_sound(clip, loop)   # the same frame as the picture
 	if _video == null:
 		_video = player
 	else:
@@ -160,7 +169,31 @@ func _process(_delta: float) -> void:
 		_incoming = null
 
 
+## The clip's sound track replaces the one playing (the clips cut on matching chords).
+func _play_sound(clip: String, loop: bool) -> void:
+	_stop_sound()
+	_sound = Audio.film_sound(sound_path(clip), loop)
+	if _sound != null:
+		_sound.name = clip + "_sound"
+		add_child(_sound)
+		_sound.play()
+
+
+func _stop_sound(fade: float = 0.0) -> void:
+	if _sound == null:
+		return
+	var old := _sound
+	_sound = null
+	if fade <= 0.0:
+		old.queue_free()
+		return
+	var tw := create_tween()
+	tw.tween_property(old, "volume_db", Audio.SILENT_DB, fade)
+	tw.tween_callback(old.queue_free)
+
+
 func _clear_videos() -> void:
+	_stop_sound(0.3)
 	for p: VideoStreamPlayer in [_video, _incoming]:
 		if p != null:
 			p.queue_free()
